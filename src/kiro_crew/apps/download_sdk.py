@@ -25,10 +25,14 @@ destination's own folder, so the install is one same-filesystem rename. The size
 the sha256 must both match before that rename; a mismatch leaves the destination as
 it was.
 
-**Cleanup removes only what this fetch created.** The folder handle given to the
-engine (:class:`_OwnFiles`) records the identity (device, inode) of each file it
-creates, and removes a name only while it still names one of those. Anything else
-at the name, whoever put it there, is left in place.
+**Cleanup removes only what this fetch created, and what an ended fetch staged.** The
+folder handle given to the engine (:class:`_OwnFiles`) records the identity (device,
+inode) of each file it creates, and removes a name only while it still names one of
+those. Anything else at the name, whoever put it there, is left in place. A fetch
+whose process ended mid-transfer (a kill, a restart) never ran that cleanup, so under
+the lock, before it stages, a fetch also removes each regular file in the folder named
+as a staging file is: every fetch holds the lock until its own staging file is gone, so
+such a file belongs to no running fetch, and no destination can be named like one.
 
 **Contained in the data directory.** ``dest`` is a relative path. The data
 directory is resolved once, so a link at or above it is followed once, as every other
@@ -88,6 +92,7 @@ LOCK_NAME = ".kc-dl.lock"
 STAGING_SUFFIX = ".kc-dl"
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
+_HEX = frozenset("0123456789abcdef")
 
 _O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_BINARY = getattr(os, "O_BINARY", 0)
@@ -164,6 +169,31 @@ class _OwnFiles(asset_downloader.PinnedTargetDir):
             self.unlink(name)
         except OSError:
             logger.debug("could not remove %s", self.describe(name), exc_info=True)
+
+    def remove_ended_staging(self) -> None:
+        """Remove the staging files fetches into this folder that ended mid-transfer left.
+
+        Called under the folder's lock (see the module docstring). Only a regular file
+        whose name :func:`_is_staging_name` matches goes; a removal that fails is logged
+        and the fetch goes on.
+        """
+        try:
+            names = os.listdir(self.fd if self._relative else self.directory)
+        except OSError:
+            logger.debug("could not list %s for ended staging files", self.directory, exc_info=True)
+            return
+        for name in names:
+            if not _is_staging_name(name):
+                continue
+            try:
+                named = self.lstat(name)
+                if named is None or not stat.S_ISREG(named.st_mode):
+                    continue
+                super().unlink(name)
+            except OSError as exc:
+                logger.warning("could not remove %s: %s", self.describe(name), type(exc).__name__)
+                continue
+            logger.info("removed %s, which an ended download left", self.describe(name))
 
     def require_inside(self, fd: int, name: str) -> None:
         """Raise ``StagingRefused`` unless the open *fd* sits in the folder that was checked.
@@ -284,6 +314,12 @@ def _staging_name() -> str:
     return f".{secrets.token_hex(16)}{STAGING_SUFFIX}"
 
 
+def _is_staging_name(name: str) -> bool:
+    """Whether *name* has :func:`_staging_name`'s shape: a dot, 32 hex digits, the suffix."""
+    token = name[1:].removesuffix(STAGING_SUFFIX)
+    return name == f".{token}{STAGING_SUFFIX}" and len(token) == 32 and set(token) <= _HEX
+
+
 def _refuse_on_event_loop() -> None:
     try:
         asyncio.get_running_loop()
@@ -364,6 +400,7 @@ def download_into(
             raise VerifiedDownloadError(
                 f"the download lock in {directory} could not be taken ({type(exc).__name__})"
             ) from None
+        where.remove_ended_staging()
         staging = _staging_name()
         # Last in, first out: the staging file goes while the lock is still held.
         stack.callback(where.discard_own, staging)

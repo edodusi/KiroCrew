@@ -297,17 +297,63 @@ def test_a_file_already_at_the_staging_name_is_refused_and_left_alone(
 ) -> None:
     data = _data_dir(tmp_path)
     staging = ".0123456789abcdef0123456789abcdef" + download_sdk.STAGING_SUFFIX
-    monkeypatch.setattr(download_sdk, "_staging_name", lambda: staging)
-    planted = data / staging
-    planted.write_bytes(b"theirs")
-    before = _identity(planted)
+    planted, before = data / staging, []
+
+    def _planted_after_the_sweep() -> str:
+        # Earlier, the ended fetch's file it would be is removed (the test below).
+        planted.write_bytes(b"theirs")
+        before.append(_identity(planted))
+        return staging
+
+    monkeypatch.setattr(download_sdk, "_staging_name", _planted_after_the_sweep)
     _serve(monkeypatch)
 
     with pytest.raises(download_sdk.VerifiedDownloadError):
         _ctx(data).verified_download(_URL, "engine", sha256=_SHA, size=len(_PAYLOAD))
 
-    assert planted.read_bytes() == b"theirs" and _identity(planted) == before
+    assert planted.read_bytes() == b"theirs" and [_identity(planted)] == before
     assert not (data / "engine").exists()
+
+
+def _left_by_an_ended_fetch(monkeypatch: pytest.MonkeyPatch, data: Path, folder: str) -> Path:
+    """The staging file a fetch into *folder* leaves when its process ends mid-transfer.
+
+    Its name comes from a real fetch, so the sweep is held to what a fetch stages.
+    """
+    seen: list[str] = []
+
+    def _killed() -> None:
+        seen.extend(n for n in os.listdir(data / folder) if n.endswith(".kc-dl"))
+        raise ConnectionResetError("the process was killed")
+
+    _serve(monkeypatch, during=_killed)
+    with pytest.raises(download_sdk.VerifiedDownloadError):
+        _ctx(data).verified_download(_URL, f"{folder}/x", sha256=_SHA, size=len(_PAYLOAD))
+    [name] = seen
+    # Only the fetch's own cleanup removed it, and a killed process runs none.
+    (data / folder / name).write_bytes(b"partial engine")
+    return data / folder / name
+
+
+def test_a_fetch_first_removes_what_a_fetch_that_ended_mid_transfer_staged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However young: under the folder's lock no other fetch is running there."""
+    data = _data_dir(tmp_path, "vendor")
+    left = _left_by_an_ended_fetch(monkeypatch, data, "vendor")
+    hexes = "0123456789abcdef" * 2
+    (data / "vendor" / f".{hexes}.kc-dl").mkdir()
+    kept = [f".{hexes.upper()}.kc-dl", f".{hexes[1:]}.kc-dl", f"{hexes}.kc-dl", f"{left.name}.1"]
+    for name in kept:
+        (data / "vendor" / name).write_bytes(b"not a staging file")
+    _serve(monkeypatch)
+
+    _ctx(data).verified_download(_URL, "vendor/engine", sha256=_SHA, size=len(_PAYLOAD))
+
+    assert not left.exists()
+    assert sorted(os.listdir(data / "vendor")) == sorted(
+        [download_sdk.LOCK_NAME, "engine", f".{hexes}.kc-dl", *kept]
+    )
 
 
 @pytest.mark.parametrize("ok", [True, False])
