@@ -55,6 +55,11 @@ if TYPE_CHECKING:
 
 #: Set while :func:`would_deny` decides, so the audit emitters write nothing.
 _AUDIT_MUTED: "ContextVar[bool]" = ContextVar("deny_gate_audit_muted", default=False)
+#: Set while :func:`is_denied` judges a command's script-block reading: the command as
+#: submitted, which the audit rows record, and the waived keys already audited for the call.
+_READING: "ContextVar[tuple[str, dict[str, bool]] | None]" = ContextVar(
+    "deny_gate_script_block_reading", default=None
+)
 
 
 def _audit_clip(text: str) -> str:
@@ -74,9 +79,11 @@ def _schedule_push_allow_audit(command: str) -> None:
     Avoids blocking the event loop on file I/O (same concern as
     ``_emit_deny_event`` — both should be offloaded per the
     no-blocking-call-on-event-loop guideline).  Falls back to an inline
-    synchronous write when no event loop is running (sync/test contexts).
+    synchronous write when no event loop is running (sync/test contexts). A
+    script-block reading writes none: the command as written is judged after it.
     """
-    if _AUDIT_MUTED.get():
+    reading = _READING.get()
+    if _AUDIT_MUTED.get() or (reading is not None and reading[0] != command):
         return
     try:
         loop = asyncio.get_running_loop()
@@ -503,7 +510,8 @@ class _DenyWaiver:
 
         self._tool_name = tool_name
         self._keys = frozenset(k for k in keys if not deny_key_is_self_guard(k))
-        self._used: dict[str, bool] = {}
+        reading = _READING.get()
+        self._used: dict[str, bool] = {} if reading is None else reading[1]
 
     def __call__(self, key: str) -> bool:
         if key not in self._keys:
@@ -736,6 +744,43 @@ def _refusing_uncheckable_characters(judge):  # type: ignore[no-untyped-def]
     return run
 
 
+def _reading_script_blocks(judge):  # type: ignore[no-untyped-def]
+    """On Windows, refuse a command whose script-block reading is refused.
+
+    PowerShell runs ``&{x}`` as it runs ``& { x }``, so the command with those braces spaced
+    (``deny_gate_windows.script_block_view``) is judged first, silently and with no waiver.
+    When that refuses it is judged again as the call and, only if that allows, as written; the
+    deny and exception rows of both name the command as submitted (``_READING``). Otherwise the
+    command is judged as written, as everywhere else and under ``posix_shell`` (``sh`` runs it).
+    Outermost, so each reading has its own call scope.
+    """
+
+    @functools.wraps(judge)
+    def run(tool_name: str, *args, **kwargs):  # type: ignore[no-untyped-def]
+        from kiro_crew import platform_compat
+
+        view = tool_name
+        if platform_compat.IS_WINDOWS and not kwargs.get("posix_shell"):
+            view = _submodule("deny_gate_windows").script_block_view(tool_name)
+        if view == tool_name:
+            return judge(tool_name, *args, **kwargs)
+        muted = _AUDIT_MUTED.set(True)
+        try:
+            refused = judge(view, *args, **{**kwargs, "waived": frozenset()})
+        finally:
+            _AUDIT_MUTED.reset(muted)
+        if refused is None:
+            return judge(tool_name, *args, **kwargs)
+        reading = _READING.set((tool_name, {}))
+        try:
+            return judge(view, *args, **kwargs) or judge(tool_name, *args, **kwargs)
+        finally:
+            _READING.reset(reading)
+
+    return run
+
+
+@_reading_script_blocks
 @sharing_views
 @_refusing_uncheckable_characters
 def is_denied(
@@ -1544,6 +1589,19 @@ def _split_segments(command_lower: str) -> list[str]:
     return _shell_normalizer._CMD_SPLIT_RE.split(command_lower)
 
 
+def _audit_operation(tool_name: str, metadata: "dict[str, str]") -> str:
+    """The ``operation`` an audit row records: the command as submitted.
+
+    While its script-block reading is judged (``_READING``), *tool_name* is that reading,
+    which the row keeps under ``read_as``.
+    """
+    reading = _READING.get()
+    if reading is None or reading[0] == tool_name:
+        return tool_name
+    metadata["read_as"] = _audit_clip(tool_name)
+    return reading[0]
+
+
 def _emit_deny_event(
     tool_name: str, deny_pattern: str, segment: str, raw_segment: str = ""
 ) -> None:
@@ -1594,7 +1652,7 @@ def _emit_deny_event(
                 caller_identity="",
                 agent="kirocrew",
                 source="security",
-                operation=tool_name,
+                operation=_audit_operation(tool_name, metadata),
                 outcome="denied",
                 resources=f"deny_pattern={deny_pattern}",
                 metadata=metadata,
@@ -1649,7 +1707,7 @@ def _emit_deny_exception_event(
                 caller_identity="",
                 agent="kirocrew",
                 source="security",
-                operation=tool_name,
+                operation=_audit_operation(tool_name, metadata),
                 outcome="allowed",
                 resources=resources,
                 metadata=metadata,
