@@ -82,6 +82,25 @@ def _run_sandboxed(profile: str, *cmd: str) -> subprocess.CompletedProcess[bytes
     )
 
 
+#: The credential folders each tier hides that are not write-sealed, and so are held at
+#: their paths by the unlink deny alone. ``.aws`` is not one of them.
+_EVERY_TIER_HELD = (
+    ".docker",
+    ".gnupg",
+    ".gpg",
+    ".azure",
+    ".config/gcloud",
+    ".kiro/crew-auth-staging",
+)
+_HELD_DIRS = {
+    "standard": _EVERY_TIER_HELD,
+    "cc": (*_EVERY_TIER_HELD, ".kube", ".midway"),
+    "strict": (*_EVERY_TIER_HELD, ".kube", ".midway", ".config/gh"),
+}
+#: The single home files the cc and strict tiers hide.
+_HIDDEN_FILES = (".npmrc", ".pypirc", ".netrc", ".git-credentials")
+
+
 class TestDetectBackend:
     def test_off_mode(self):
         result = detect_backend(config_mode="off")
@@ -373,6 +392,98 @@ class TestBuildSeatbeltProfile:
         wrote = _run_sandboxed(profile, "/bin/sh", "-c", f": > '{beside}'")
         assert wrote.returncode == 0, wrote.stderr
         assert beside.exists()
+
+    @pytest.mark.parametrize("level", ["standard", "cc", "strict"])
+    def test_the_kernel_keeps_hidden_credential_entries_at_their_paths(
+        self, level, monkeypatch, tmp_path
+    ):
+        """Run the rendered profile under the real ``sandbox-exec`` (macOS only).
+
+        In each credential folder the tier hides, moving a file out and renaming the
+        folder both fail and leave everything in place, while appending to a file there
+        and creating one still work. At ``cc`` and ``strict`` each hidden home file cannot
+        be renamed and can still be appended to. The same move out of a folder the tier
+        does not hide succeeds. Only a temporary HOME is used.
+        """
+        _require_live_sandbox_exec()
+        # Seatbelt matches the resolved path, and macOS temp dirs sit behind a symlink.
+        home = (tmp_path / "home").resolve()
+        held = _HELD_DIRS[level]
+        files = () if level == "standard" else _HIDDEN_FILES
+        for rel in (*held, "plain"):
+            (home / rel).mkdir(parents=True)
+            (home / rel / "entry").write_text("stored")
+        for rel in files:
+            (home / rel).write_text("stored")
+        monkeypatch.setenv("HOME", str(home))
+
+        profile = _build_seatbelt_profile(level)
+
+        for index, rel in enumerate(held):
+            folder = home / rel
+            assert f'(deny file-write-unlink (subpath "{folder}"))' in profile
+            entry = folder / "entry"
+            moved = _run_sandboxed(profile, "/bin/mv", str(entry), str(home / f"out-{index}"))
+            renamed = _run_sandboxed(profile, "/bin/mv", str(folder), str(home / f"dir-{index}"))
+            appended = _run_sandboxed(profile, "/bin/sh", "-c", f"printf more >> '{entry}'")
+            created = _run_sandboxed(profile, "/bin/sh", "-c", f": > '{folder / 'new'}'")
+            assert moved.returncode != 0, moved.stderr
+            assert renamed.returncode != 0, renamed.stderr
+            assert appended.returncode == 0, appended.stderr
+            assert created.returncode == 0, created.stderr
+            assert entry.read_text() == "storedmore"
+            assert (folder / "new").exists()
+            assert not (home / f"out-{index}").exists()
+            assert not (home / f"dir-{index}").exists()
+        for index, rel in enumerate(files):
+            hidden = home / rel
+            assert f'(deny file-write-unlink (literal "{hidden}"))' in profile
+            renamed = _run_sandboxed(profile, "/bin/mv", str(hidden), str(home / f"file-{index}"))
+            appended = _run_sandboxed(profile, "/bin/sh", "-c", f"printf more >> '{hidden}'")
+            assert renamed.returncode != 0, renamed.stderr
+            assert appended.returncode == 0, appended.stderr
+            assert hidden.read_text() == "storedmore"
+            assert not (home / f"file-{index}").exists()
+        plain = home / "plain" / "entry"
+        moved = _run_sandboxed(profile, "/bin/mv", str(plain), str(home / "out-plain"))
+        assert moved.returncode == 0, moved.stderr
+        assert (home / "out-plain").read_text() == "stored"
+
+    @pytest.mark.parametrize("level", ["cc", "strict"])
+    def test_the_kernel_still_lets_a_token_refresh_rename_inside_aws(
+        self, level, monkeypatch, tmp_path
+    ):
+        """Run the rendered profile under the real ``sandbox-exec`` (macOS only).
+
+        ``~/.aws`` is hidden at ``cc`` and ``strict`` but takes no unlink deny: a tool
+        refreshing a cached token writes a temp file and renames it over the old one, and
+        that still lands. Only a temporary HOME is used.
+        """
+        _require_live_sandbox_exec()
+        # Seatbelt matches the resolved path, and macOS temp dirs sit behind a symlink.
+        home = (tmp_path / "home").resolve()
+        cache = home / ".aws" / "cli" / "cache"
+        cache.mkdir(parents=True)
+        token = cache / "token.json"
+        token.write_text("old")
+        monkeypatch.setenv("HOME", str(home))
+
+        profile = _build_seatbelt_profile(level)
+
+        aws = str(home / ".aws")
+        lines = profile.splitlines()
+        assert [line for line in lines if line.startswith("(deny file-read*") and aws in line]
+        assert not [line for line in lines if "file-write" in line and aws in line]
+        staged = cache / "token.json.tmp"
+        refresh = _run_sandboxed(
+            profile,
+            "/bin/sh",
+            "-c",
+            f"printf new > '{staged}' && /bin/mv -f '{staged}' '{token}'",
+        )
+        assert refresh.returncode == 0, refresh.stderr
+        assert token.read_text() == "new"
+        assert not staged.exists()
 
     def test_strict_denies_ssh_write(self):
         profile = _build_seatbelt_profile("strict")
