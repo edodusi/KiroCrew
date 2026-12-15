@@ -1265,6 +1265,100 @@ def _relocated_policy_cache_dirs() -> list[str]:
     return [] if resolved == default else [resolved]
 
 
+#: Where a tool's own environment variable moves a store that a tier entry hides at its
+#: ``$HOME`` default: ``(tier entry, variable, leaf joined to the value, store is a file)``.
+#: ``KUBECONFIG`` holds a list, split on ``os.pathsep``.
+_MOVED_STORE_VARS: tuple[tuple[str, str, str, bool], ...] = (
+    (".config/gh", "GH_CONFIG_DIR", "", False),
+    (".config/gh", "XDG_CONFIG_HOME", "gh", False),
+    (".docker", "DOCKER_CONFIG", "", False),
+    (".config/gcloud", "CLOUDSDK_CONFIG", "", False),
+    (".aws", "AWS_CONFIG_FILE", "", True),
+    (".aws", "AWS_SHARED_CREDENTIALS_FILE", "", True),
+    (".kube", "KUBECONFIG", "", True),
+)
+
+
+def _moved_store_targets(
+    home: str, tier_dirs: tuple[str, ...], request: sandbox_plan.SandboxRequest
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """The tool stores the gateway's environment moves out from under a tier mask.
+
+    Returns ``(dirs, files, parents)``. For each ``_MOVED_STORE_VARS`` row whose entry is in
+    *tier_dirs*, the absolute path its variable names, when that path holds a store of the
+    row's kind (a regular file or a folder, links followed) whose resolved path lies outside
+    every resolved tier entry (those trees are masked already), and is not a folder holding
+    ``$HOME`` under either spelling. A device or other special file is never masked:
+    ``/dev/null`` is how a tool's config is switched off. A row is skipped when the spawn
+    reads its default store anyway: *request* lifts the entry (``extra_visible_dirs``) or
+    re-exposes a file inside it (the cc tier's ``~/.aws/config``, a harness's
+    ``extra_expose_files``), so the tool reads the same store wherever its variable points.
+    Relative values are skipped.
+
+    A store is listed by its resolved path, which the namespace launcher masks once
+    whatever names reach it. On Seatbelt, whose rules are paths, a path that is not there
+    yet is listed too, since a rule applies once the store is created and Seatbelt matches
+    the resolved spelling (``/tmp`` and ``/var`` are links on macOS); one named inside a
+    tier entry only when it resolves outside them all. Seatbelt also lists the path as
+    named, unless it lies inside a tier entry, whose rule holds that name. *parents*
+    (Seatbelt only) are the existing folders above the stores the spawn does not lift,
+    rename-guarded like a tier mask's parents (``tier_mask_parents``); they may be the
+    person's own folders, so no operator exception is checked against them.
+    """
+    visible = request.extra_visible_dirs
+    exposed = (
+        *(os.path.join(home, rel) for rel in _CC_EXPOSE_FILES if request.tier == "cc"),
+        *(os.path.abspath(path) for path in request.extra_expose_files),
+    )
+    keep_missing = request.backend != sandbox_plan.BACKEND_NAMESPACE
+    defaults = [os.path.normpath(os.path.join(home, rel)) for rel in tier_dirs]
+    home_spellings = (os.path.normpath(home), os.path.realpath(home))
+    resolved_defaults: list[str] = []
+    dirs: dict[str, None] = {}
+    files: dict[str, None] = {}
+    for rel, name, leaf, is_file in _MOVED_STORE_VARS:
+        default = os.path.join(home, rel)
+        if rel not in tier_dirs or sandbox_plan.hidden_path_contains_visible_path(default, visible):
+            continue
+        if any(sandbox_plan.path_within(path, default) for path in exposed):
+            continue
+        raw = os.environ.get(name, "")
+        for value in raw.split(os.pathsep) if name == "KUBECONFIG" else [raw]:
+            if not os.path.isabs(value):
+                continue
+            path = os.path.normpath(os.path.join(value, leaf) if leaf else value)
+            named_in_default = any(sandbox_plan.path_within(path, entry) for entry in defaults)
+            if not is_file and sandbox_plan.path_within(os.path.normpath(home), path):
+                continue
+            try:
+                mode: int | None = os.stat(path).st_mode
+            except OSError:
+                mode = None
+            if mode is None and not keep_missing:
+                continue
+            if mode is not None and not (stat.S_ISREG(mode) if is_file else stat.S_ISDIR(mode)):
+                continue
+            real = os.path.realpath(path)
+            if not is_file and any(sandbox_plan.path_within(h, real) for h in home_spellings):
+                continue
+            if mode is not None or named_in_default:
+                resolved_defaults = resolved_defaults or [os.path.realpath(d) for d in defaults]
+                if any(sandbox_plan.path_within(real, entry) for entry in resolved_defaults):
+                    continue
+            kept = files if is_file else dirs
+            if keep_missing and not named_in_default:
+                kept[path] = None
+            kept[real] = None
+    parents = tuple(
+        parent
+        for target in (*dirs, *files)
+        if keep_missing and not sandbox_plan.hidden_path_contains_visible_path(target, visible)
+        for parent in (os.path.dirname(target),)
+        if os.path.lexists(parent)
+    )
+    return tuple(dirs), tuple(files), parents
+
+
 # CC mode: files to expose read-only inside otherwise-hidden dirs.
 # After hiding the parent dir, these are recreated with original content.
 _CC_EXPOSE_FILES: list[str] = [
