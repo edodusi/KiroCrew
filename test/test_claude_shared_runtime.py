@@ -151,6 +151,29 @@ def test_the_envelope_is_the_sessions_own(harness, tmp_path):
     asyncio.run(harness.end_session(state))
 
 
+def test_the_adopted_spec_puts_the_agents_own_prompt_on_the_envelope(harness, tmp_path):
+    prompt = "You write the release notes for one merged change."
+
+    async def _adopted() -> ClaudeSharedSession:
+        state = await harness.prepare_session(
+            work_dir=tmp_path,
+            agent="notes-writer",
+            model="",
+            session_key=f"dashboard:{tmp_path.name}",
+            channel_id="",
+            memory_mode="persistent",
+        )
+        await harness.adopt_session_spec(
+            state, {"name": "notes-writer", "prompt": prompt, "tools": ["fs_read"]}
+        )
+        return state
+
+    state = asyncio.run(_adopted())
+    meta = harness.session_meta(state, [], zero_tools=False, stub_token="tok-1")
+    assert meta["systemPrompt"] == {"append": prompt}
+    asyncio.run(harness.end_session(state))
+
+
 def test_a_zero_tool_session_that_mounts_a_server_is_refused(harness, tmp_path):
     state = asyncio.run(_prepared_for_envelope(harness, tmp_path))
     with pytest.raises(AcpError):
