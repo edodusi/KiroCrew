@@ -326,6 +326,7 @@ def spawn(
     isolate: str = "",
     require: "tuple[str, ...] | list[str]" = (),
     _execution_context: dict | None = None,
+    _execution_is_parent: bool = False,
     _parent_spawn_policy: "ParentSpawnPolicy | None" = None,
     _parent_project_dirs: "list[str] | None" = None,
     _parent_held_spawn: "tuple[str, ...] | None" = None,
@@ -381,6 +382,7 @@ def spawn(
         isolate=isolate,
         require=require,
         _execution_context=_execution_context,
+        _execution_is_parent=_execution_is_parent,
         _parent_spawn_policy=_parent_spawn_policy,
         _parent_project_dirs=_parent_project_dirs,
         _parent_held_spawn=_parent_held_spawn,
@@ -598,7 +600,7 @@ async def _spawn_async_start(
                     if template
                     else (template, (), ())
                 )
-            execution = self._admission.resolve_spawn_execution(
+            kwargs["agent"], execution = self._admission.resolve_spawn_agent(
                 parent_session_key=parent,
                 conversation_key=conversation,
                 agent=kwargs.get("agent", ""),
