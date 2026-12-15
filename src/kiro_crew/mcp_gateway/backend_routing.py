@@ -69,6 +69,7 @@ from kiro_crew.mcp_gateway.image_budget import (
 )
 from kiro_crew.mcp_gateway.pool import READ_BUFFER_LIMIT_BYTES, RESPONSE_SPILL_THRESHOLD_BYTES
 from kiro_crew.mcp_gateway.spill import maybe_spill_response
+from kiro_crew.owner_only_files import open_append_only
 
 if TYPE_CHECKING:
     from kiro_crew.mcp_gateway.backend import Backend
@@ -103,7 +104,11 @@ def _write_metric_line(record: dict[str, Any]) -> None:
         return
     try:
         line = json.dumps(record, separators=(",", ":"))
-        with open(_METRICS_PATH, "a", encoding="utf-8") as fh:
+        # Windows: append-only access, so concurrent requests keep every line.
+        metrics = open_append_only(_METRICS_PATH, "a", encoding="utf-8")
+        if metrics is None:
+            metrics = open(_METRICS_PATH, "a", encoding="utf-8")
+        with metrics as fh:
             fh.write(line + "\n")
     except OSError:
         # Disk full, permission denied, rotation race — drop silently.

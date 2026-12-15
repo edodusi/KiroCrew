@@ -51,7 +51,7 @@ from kiro_crew.metrics.events import (
     emit_counter,
     emit_histogram,
 )
-from kiro_crew.owner_only_files import mkdirs_owner_only
+from kiro_crew.owner_only_files import mkdirs_owner_only, open_append_only
 from kiro_crew.recovery.ladder import L4_GATEWAYD, LADDER, default_ladder
 from kiro_crew.sandbox import _SENSITIVE_ENV_PREFIXES as _SANDBOX_SENSITIVE_ENV_PREFIXES
 
@@ -994,17 +994,16 @@ class GatewayManager:
         # Nothing else rotates this file and every spawn appends to it, so bound
         # it here: past the cap it moves to ``.1`` and this spawn starts fresh.
         await asyncio.to_thread(rotate_jsonl_at, log_path, _GATEWAYD_LOG_MAX_BYTES)
-        # 0600 from creation: this log captures every pooled backend's
-        # stdout/stderr, which routinely includes tokens / API keys in error
-        # output — never world-readable on a multi-user host. fchmod also
-        # tightens a pre-existing looser file. Opened off the loop, and wrapped in
-        # the same hop: a cancellation that abandons the thread's result then
-        # drops a file object, which closes its descriptor, not a bare int that
-        # would leak it.
+        # 0600 from creation: it holds every pooled backend's stdout/stderr (tokens, API
+        # keys). Windows: the child gets an append-only handle. Opened off the
+        # loop in the same hop, so a cancellation drops a file object, never a leaked int.
 
         def _open_log() -> BinaryIO:
-            fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            return os.fdopen(fd, "ab", buffering=0)
+            log = open_append_only(log_path, "ab", buffering=0)
+            if log is None:
+                fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                log = os.fdopen(fd, "ab", buffering=0)
+            return log
 
         log_fh = await asyncio.to_thread(_open_log)
         try:
