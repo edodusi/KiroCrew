@@ -254,6 +254,13 @@ def _interactive_approval(
             if _person_term and _person_term != person_ask.PLAN_TERM
             else {}
         )
+        from kiro_crew.subagent_backend_guards import guard_hold_in
+
+        # A start held for a backend guard: a bulk Trust or YOLO change is not a
+        # person's answer to it, and its card offers a one-time answer only.
+        _guard_held = guard_hold_in(mate_held_rules.current_held()) is not None
+        if _guard_held:
+            _person_only.setdefault("person_only", True)
         _held_call = _held_call or bool(_person_term)
         _trust_grant_eligible = _child_grant_eligible and (_plan_only or not _held_call)
         if _held_call:
@@ -603,9 +610,10 @@ def _interactive_approval(
                     _PendingApproval,
                 )
 
+                # A start held for a backend guard: no Trust button.
                 blocks = _build_approval_blocks(
                     event,
-                    is_dm=is_dm,
+                    is_dm=is_dm and not _guard_held,
                     source=source,
                     notice=person_ask.soft_card_text(_person_only),
                 )
@@ -629,6 +637,7 @@ def _interactive_approval(
                     provider=None,  # type: ignore[arg-type]
                     request_id=request_id,
                     session_key=parent_session_key,
+                    one_time=_guard_held,
                 )
                 key = f"{channel}:{approval_ts}"
                 _pending_approvals[key] = pending

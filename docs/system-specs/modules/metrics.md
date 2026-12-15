@@ -895,7 +895,7 @@ not PATCH-writable; the config view masks it).
 | `kirocrew.crew.export.lag` | histogram (ms) | — | Same module, `on_fold_advanced`; one observation per delivery an `_EXPORTERS` row actually handled, so the session-scoped deliveries for other folds that reach the same callback are not timed. Self-timing, so "the export is not slow" is read rather than asserted. SDK default boundaries for now — this instrument is deliberately absent from `_HISTOGRAM_BUCKETS_MS` until a real install's deliveries are measured. |
 | `kirocrew.crew.session.tree.depth` | counter | `depth` (closed: `0`, `1`, `2`, `3+`) | Same module, from the crew log's `otel_session_tree` fold; one add per session this process can prove is new to it, bucketed by that session's BIRTH depth as `session/opened.depth` recorded it (`crew_log/otel_session_tree_fold.py::depth_observation` / `depth_bucket`). A counter per bucket label rather than a histogram, so the distribution survives backends that do not keep explicit histogram buckets. A session whose depth could not be established (the tree unseeded, the reading `incomplete`, a creator cited with no log, a cycle) carries no `depth` and is left OUT of the distribution rather than defaulted to 0, roots included, so it is never censored on one side only. |
 | `kirocrew.crew.session.tree.child` | counter | `parent_kind` (the creator session's `agent_kind`, same closed set as `kirocrew.crew.session.started`), `nth` (closed: `1`, `2`, `3`, `4-7`, `8+`) | Same module and fold; one add per child session a creator makes, read from the `session/spawned` entries on the creator's own log. `nth` is the child's ordinal among its creator's children (`otel_session_tree_fold.py::nth_bucket_counts`). Creators with at least `k` children = the sum of adds at `nth >= k`, so the width distribution is read without waiting for a creator to end. Same never-over-count rule: a creator not provably new to this process is baselined on first sight. |
-| `kirocrew.crew.session.tree.roots` | gauge | — | `crew_log/otel_session_tree_roots.py::register_session_tree_gauge`, registered from `provider.py` beside `register_inventory_gauges` / `register_process_gauges` and so collected on the reader's own thread. How many roots in the folded session tree have at least one child — the count of trees that actually branch, read by folding the in-memory tree once per collection (bounded by `TREE_UNIT_CAP`). A reading the tree cannot give yields a gap, never a `0`, on the same condition the depth counter withholds an add. |
+| `kirocrew.crew.session.tree.roots` | gauge | — | `crew_log/otel_session_tree_roots.py::register_session_tree_gauge`, registered from `provider.py` beside `register_inventory_gauges` / `register_process_gauges` and so collected on the reader's own thread. How many roots in the folded session tree have at least one child — the count of trees that actually branch, read by folding the in-memory tree once per collection (bounded by `TREE_UNIT_CAP`). A child counts while it holds a log of its own or a child with a log hangs under it: the node a creator's `session/spawned` places for a child with no log (its first turn not run yet, or its history deleted) does not count on its own, so a conductor drops out once no session the folded tree places under it still has a log. A reading the tree cannot give yields a gap, never a `0`, on the same condition the depth counter withholds an add. |
 | `kirocrew.process.threads.python` | gauge | — | `metrics/process_gauges.py::register_process_gauges`, callbacks run only at reader collection (no polling threads). `threading.active_count()`. |
 | `kirocrew.process.threads.os` | gauge | — | Same module; `platform_compat.process_thread_count(os.getpid())` — OS-level count that catches native pools (ggml, grpc) invisible to `threading`. Linux-only; None elsewhere (gap, not zero). |
 | `kirocrew.process.open_fds` | gauge | — | Same module; delegates to `platform_compat.count_open_fds` (shared with gatewayd's zombie-diagnostic `fd_count`): `/proc/self/fd` or `/dev/fd` entry count minus the enumeration fd; Windows reports the kernel handle count (platform-dependent semantics). |
@@ -1675,7 +1675,11 @@ fail the read: `_parse_token_history` reads a token or `cost` field that is not 
 finite number (a null, a string, an int wider than a double) as 0;
 `cost_breakdown` counts a row with no credits as a turn that billed none and
 skips one whose `credits` is not a finite number, and `slot_spend` skips both,
-all through `usage_spend._finite_number`.
+all through `usage_spend._finite_number`. One row's bad name does not fail it
+either: `_parse_token_history` reads a `model` or `provider` that is not a string
+(a null, a number, a bool, a list, an object) as a missing one, so the row still
+counts in the totals and the daily rows, and only the groupings by that name
+leave it out.
 
 **Subagent turns are excluded from both readers.** `usage.is_session_slot(slot)`
 drops any row whose `telemetry_channel_of` is `subagent`, at the point the row is
@@ -1899,7 +1903,9 @@ ints are accepted directly because `math.isfinite` would overflow on an
 oversized int; a non-finite float is dropped).
 
 **Per-turn usage rows for one session.** `usage.slot_turn_usage(slot, days)` is
-the per-turn drill-down under `slot_spend`'s aggregate: one row per turn with
+the per-turn drill-down under `slot_spend`'s aggregate: one row per turn, oldest
+first by `ts` (whatever order the directory lists the daily shards in, and when a
+change of the host's time zone puts a later turn in an earlier day's shard), with
 `ts`, `model`, and the numeric fields named by `usage.TURN_USAGE_FIELDS`
 (tokens in/out, cache create/read, `credits`, `cost`, `duration_ms`, and the
 context meter pair), plus `delivered` when the row carries a boolean one (the
@@ -2452,7 +2458,11 @@ taken once the item's `closed_at` is at or before the current round's `round_sta
 round's anchor links to the previous round's. `bind_turn` finds the anchor by reading
 the board header (the worker's through its binding) on a worker thread, so nothing is
 kept open and a restart re-derives the same ids; a turn a delivered run joins (a
-sub-agent completion) keeps that join. Anchors are written only by the ledger write
+sub-agent or workflow completion) keeps that join, and its spend goes to the round's
+or item's roll-up all the same, the one roll-up that sums it (a conductor turn that
+ends after its round advanced finds the round's roll-up closed, as any turn does).
+Anchors are written
+only by the ledger write
 that brings their key into being, so nothing is written twice: the board's first
 write, a goal write that changes the goal key or the round (it re-emits each item
 still open under the new round, and ends the old round `conductor_mode outcome advanced`), and
@@ -2581,7 +2591,13 @@ output, file paths, MCP server or tool names, exception messages, span events.
 Always on and independent of `telemetry.traces_enabled`. `watched` wraps the same
 two stream functions as `traced` and times the turn from Crew's side: start, first
 event, first model output (text, thought or tool call), the longest silence while
-no tool runs and no user ask is open, and the end. A normal turn writes nothing. A
+no tool runs and no user ask is open, and the end. A frame the shared runtime
+fanned out to every session on its process (`runtime_global`: the sub-agent
+roster, or an ownerless compaction, clear, agent-switch or steer echo) names no
+owner, so for every recipient, the session it came from included, it neither ends
+a silence nor counts as the turn's first event or in its event count. An MCP
+registration frame is read whatever that flag says, since it also marks a lone
+session's own sessionless frame. A normal turn writes nothing. A
 turn logs one WARNING line, `turn-anomaly <json>`, when its first
 output took over `FIRST_OUTPUT_SLOW_SECS` (30 s) or never came on a turn that ran
 that long, its first output came in time but its first visible output (a text chunk
