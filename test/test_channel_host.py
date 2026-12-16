@@ -351,8 +351,36 @@ class TestDeliver:
         )
         # Held even when the grant does not reach this slot now: that answer can change
         # while the turn runs.
+        from kiro_crew.safety_override import SafetyOverride
+
+        monkeypatch.setattr(SafetyOverride, "is_active", lambda _self: True)
         state = _state(is_yolo_active=lambda: True, yolo_reaches=lambda slot: False)
         assert not await deliver.deliver_to_session(lambda: state, "dashboard:chat-1-a", "hi")
+
+    @pytest.mark.asyncio
+    async def test_another_chats_own_yolo_holds_nothing_here(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from kiro_crew.dashboard import chat_yolo, session_deliver
+
+        delivered: list[str] = []
+
+        async def fake_deliver(*args: Any, **kw: Any) -> str:
+            delivered.append("x")
+            return "started"
+
+        monkeypatch.setattr(session_deliver, "deliver", fake_deliver)
+        monkeypatch.setattr(
+            deliver,
+            "_resolve_slot",
+            _returning(SimpleNamespace(running=False, is_closing=False, key="dashboard:chat-1-a")),
+        )
+        # One other chat holds its own YOLO: any YOLO is live, none of it is this session's.
+        monkeypatch.setattr(chat_yolo, "live", lambda session: session == "dashboard:chat-9-z")
+        state = _state(is_yolo_active=lambda: True, yolo_reaches=lambda slot: False)
+        assert deliver._yolo_holds(SimpleNamespace(key="chat-1-a")) is False
+        await deliver.deliver_to_session(lambda: state, "dashboard:chat-1-a", "hi")
+        assert delivered == ["x"]
 
     @pytest.mark.asyncio
     async def test_a_session_that_trusts_all_tools_takes_nothing(

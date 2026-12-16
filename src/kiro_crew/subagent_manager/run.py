@@ -1080,6 +1080,7 @@ class RunEventCoordinator(ManagerComponent):
         # ``permission_mode`` deny of ``trust`` does not end it.
         _hooks = manager._ctx_builder.hooks if manager._ctx_builder else None
         _trust_gated = not (_hooks is not None and _hooks.auto_approve_subagent_tools is True)
+        _parent_key = info.parent_session_key or ""
         return Policy(
             gate=HookGate(consult),
             audit=SelAudit(rows, on_refusal_failure="answer", sel=sel, log=log),
@@ -1099,7 +1100,9 @@ class RunEventCoordinator(ManagerComponent):
             ),
             grants=(
                 GATE_GRANT,
-                ParentPolicyAuto(parent_policy, parent_revoked, trust_gated=_trust_gated),
+                ParentPolicyAuto(
+                    parent_policy, parent_revoked, trust_gated=_trust_gated, session=_parent_key
+                ),
             ),
             responders=(
                 CallbackResponder(
@@ -1119,7 +1122,9 @@ class RunEventCoordinator(ManagerComponent):
                 # For such a child the unconditional grant is tried BEFORE the
                 # gate's (identity-keyed) one.
                 grants=(
-                    ParentPolicyAuto(parent_policy, parent_revoked, trust_gated=_trust_gated),
+                    ParentPolicyAuto(
+                        parent_policy, parent_revoked, trust_gated=_trust_gated, session=_parent_key
+                    ),
                     GATE_GRANT,
                 ),
                 unattended=Refusal.host(

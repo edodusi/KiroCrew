@@ -355,7 +355,10 @@ async def api_chat_mode(request: web.Request) -> web.Response:
     # cannot open a check/use gap. ``yolo`` is global and ignores ``slot``
     # entirely (a stale key must not refuse it).
     slot, denied = None, None
-    if mode != "yolo":
+    from kiro_crew.dashboard import chat_yolo
+
+    # A per-chat YOLO names its chat, as every other mode does.
+    if mode != "yolo" or chat_yolo.scope() == chat_yolo.SCOPE_CHAT:
         if raw_slot is not None and not isinstance(raw_slot, str):
             denied = web.json_response({"ok": False, "error": "unknown slot"}, status=400)
         elif slot_key is not None:
@@ -391,7 +394,19 @@ async def api_chat_mode(request: web.Request) -> web.Response:
         if denied is not None:
             return denied
 
-    return await apply_approval_mode(
+    owner_set = not request_app and not cron_creator and not _shared_crew_teammate(request)
+    from kiro_crew.dashboard import mode_scope
+
+    # Before this pick's first write: an All chats press in flight yields to it.
+    undo_pick = mode_scope.begin_pick(state, slot, own=owner_set)
+    answer = await mode_scope.before_pick(
+        state, mode, slot, owner_set=owner_set, audit_caller=audit_caller, pick=undo_pick
+    )
+    if answer is not None:
+        if answer.status != 200:
+            undo_pick()
+        return answer
+    answer = await apply_approval_mode(
         state,
         mode=mode,
         slot=slot,
@@ -399,8 +414,13 @@ async def api_chat_mode(request: web.Request) -> web.Response:
         request_app=request_app,
         cron_creator=cron_creator,
         audit_caller=audit_caller,
-        owner_set=not request_app and not cron_creator and not _shared_crew_teammate(request),
+        owner_set=owner_set,
     )
+    if answer.status == 200:
+        await mode_scope.after_pick(state, slot, owner_set=owner_set, pick=undo_pick)
+    else:
+        undo_pick()
+    return answer
 
 
 async def apply_approval_mode(
@@ -645,6 +665,16 @@ async def apply_approval_mode(
                 s for s in list(state._slots.values()) if effective_session_key(s) == _revoked_key
             ]
             await _end_trust_scopes(_revoked, audit_caller)
+            # Asked again past that await, as the ``trust_reads`` branch does.
+            if still_live is not None and not still_live():
+                return web.json_response(
+                    {
+                        "ok": False,
+                        "error": "the approval is no longer waiting",
+                        "code": "approval_not_waiting",
+                    },
+                    status=409,
+                )
             _revoked_live = _still_owning(state, _revoked, _revoked_key)
             for _sharing in _revoked_live:
                 _sharing._trust = False
@@ -763,40 +793,21 @@ async def apply_approval_mode(
         # background work. Only ``yolo`` and an all-slots ``trust`` sweep them.
         if not scoped:
             # Imported here: this body runs on the handlers module's globals.
-            from kiro_crew.dashboard.child_deny_override import yolo_would_pass
-            from kiro_crew.dashboard.deny_override import DENY_OVERRIDE_ONCE
-            from kiro_crew.dashboard.interaction_coordinator import (
-                ApprovalCoordinator,
-                is_override_record,
-            )
+            from kiro_crew.dashboard.child_deny_override import sweep_yolo_override_cards
+            from kiro_crew.dashboard.interaction_coordinator import is_override_record
 
+            if mode == "yolo":
+                # A sub-agent's deny-rule override card: a trust grant is not a
+                # person's answer to it. Turning YOLO on answers it Allow once
+                # when a live YOLO would have drawn no card for the call (the
+                # decision on cards YOLO would not have drawn); the run judges it again.
+                sweep_yolo_override_cards(
+                    state, lambda aid: _audit_yolo_override(audit_caller, aid)
+                )
             for aid in list(state._approval_futures):
                 fut = state._approval_futures[aid]
                 _record = state._pending_approvals.get(aid) or {}
                 if is_override_record(_record):
-                    # A sub-agent's deny-rule override card: a trust grant is not a
-                    # person's answer to it. Turning YOLO on answers it Allow once
-                    # when a live YOLO would have drawn no card for the call (the
-                    # decision on cards YOLO would not have drawn); the run judges it again.
-                    if (
-                        mode == "yolo"
-                        and not fut.done()
-                        and yolo_would_pass(state, _record)
-                        and ApprovalCoordinator.resolve_state_override(
-                            state, aid, DENY_OVERRIDE_ONCE, by="yolo"
-                        )
-                    ):
-                        try:
-                            sel().log_api_access(
-                                caller=audit_caller("dashboard:background"),
-                                operation="tool_approval:bulk_yolo_deny_override",
-                                outcome="approved",
-                                resources=aid,
-                            )
-                        except Exception:
-                            logger.warning(
-                                "SEL audit failed for bulk approval %s", aid, exc_info=True
-                            )
                     continue
                 if _record.get("person_only"):
                     # An organisation's ``ask`` on a web call (``web_ask_rule``):
@@ -863,6 +874,38 @@ async def finish_approval_change(state: DashboardState) -> None:
     safety notice), then pushes the slot list. Shared by :func:`apply_approval_mode`
     and the YOLO card's turn-off (``handlers/yolo_off.py``).
     """
+    sync_session_policies(state)
+
+    from kiro_crew import kept_grants
+
+    if not await kept_grants.settle():  # the answer waits for the disk
+        state.notify(
+            "safety", "An approval-mode change may not be saved to disk", kept_grants.NOT_SAVED
+        )
+    state.push_slots_update()
+
+
+def _audit_yolo_override(audit_caller: Callable[[str], str], aid: str) -> None:
+    """The audit row of one override card turning YOLO on answered Allow once."""
+    try:
+        sel().log_api_access(
+            caller=audit_caller("dashboard:background"),
+            operation="tool_approval:bulk_yolo_deny_override",
+            outcome="approved",
+            resources=aid,
+        )
+    except Exception:
+        logger.warning("SEL audit failed for bulk approval %s", aid, exc_info=True)
+
+
+def sync_session_policies(state: DashboardState) -> None:
+    """Re-derive each session's stored approval policy from what its slots hold now.
+
+    Run by :func:`finish_approval_change` and after any per-chat YOLO change
+    (``chat_yolo``: an arm, an end, an expiry, a policy deny), so a chat whose own
+    YOLO ended does not keep the ``"auto"`` its sub-agents inherit. Any thread:
+    it touches the slot dict (snapshotted) and the session store only.
+    """
     # Propagate trust/yolo to session approval policies so subagents inherit.
     #
     # Keyed by ``effective_session_key`` — the SAME derivation every grant a mode change
@@ -875,18 +918,17 @@ async def finish_approval_change(state: DashboardState) -> None:
     # Safe as a per-slot write ONLY because every caller applies its change to
     # every slot sharing a session, so two slots addressing one key always agree
     # by the time this runs and iteration order cannot pick a winner.
-    for slot in state._slots.values():
-        yolo = safety_override().is_active() and state.yolo_reaches(slot)
+    if state.sessions is None:
+        return
+    from kiro_crew.dashboard import chat_yolo
+
+    ended = chat_yolo.take_unsynced()
+    for slot in list(state._slots.values()):
+        # A chat's own YOLO reaches its sub-agents too (``chat_yolo``).
+        yolo = state.is_yolo_active() and state.yolo_reaches(slot)
         policy = "auto" if trust_reaches_subagents(slot) or yolo else ""
         state.sessions.set_approval_policy(effective_session_key(slot), policy)
-
-    from kiro_crew import kept_grants
-
-    if not await kept_grants.settle():  # the answer waits for the disk
-        state.notify(
-            "safety", "An approval-mode change may not be saved to disk", kept_grants.NOT_SAVED
-        )
-    state.push_slots_update()
+    chat_yolo.mark_synced(ended)
 
 
 def _strict_native_owner(

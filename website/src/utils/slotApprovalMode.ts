@@ -15,10 +15,11 @@ export type SlotApprovalMode = 'yolo' | 'trust' | 'trust_reads' | 'approve_for_m
  */
 export function slotApprovalMode(
   approvalMode: string | undefined,
-  slot: Pick<ChatSlot, 'trust' | 'trust_scope' | 'trust_reads'> | undefined,
+  slot: Pick<ChatSlot, 'trust' | 'trust_scope' | 'trust_reads' | 'chat_yolo_remaining_secs'> | undefined,
   approveForMe?: boolean,
 ): SlotApprovalMode {
-  if (approvalMode === 'yolo') return 'yolo'
+  // The whole-gateway grant, or this chat's own YOLO (0 = off, -1 = until shutdown).
+  if (approvalMode === 'yolo' || (slot?.chat_yolo_remaining_secs ?? 0) !== 0) return 'yolo'
   if (slot?.trust || slot?.trust_scope) return 'trust'
   if (slot?.trust_reads) return 'trust_reads'
   if (approveForMe) return 'approve_for_me'

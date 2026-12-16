@@ -63,6 +63,8 @@ USER_STOP_FILE = "user-stop"
 YOLO_RECORD = "yolo.json"
 #: The chats that held Trust or Trust reads (``dashboard.chat_trust_restart``).
 CHATS_RECORD = "chats.json"
+#: Per-chat YOLO and whether Settings offers it (``dashboard.chat_yolo``).
+CHAT_YOLO_RECORD = "chat_yolo.json"
 
 #: Boot verdicts.
 VERDICT_USER_STOP = "user_stop"
@@ -305,14 +307,20 @@ def _write_then_commit(
     return True
 
 
-def remove_record(name: str, *, home: Path | None = None) -> None:
-    """Delete record *name* under *home* (else the current data home), if any. Never raises."""
+def remove_record(name: str, *, home: Path | None = None) -> bool:
+    """Delete record *name* under *home* (else the current data home), if any.
+
+    Returns whether no record is left: a refused unlink is logged and returns False,
+    so a caller that acknowledges the change can say it may not be saved. Never raises.
+    """
     try:
         path = kept_dir(home) / name
         if path.is_symlink() or path.exists():
             _remove(path)
+        return not (path.is_symlink() or path.exists())
     except Exception:
         logger.warning("kept grants: could not remove %s", name, exc_info=True)
+        return False
 
 
 def _reject(path: Path, name: str, reason: str) -> None:
@@ -466,7 +474,11 @@ def boot_verdict() -> str:
                 # Read before the delete, so each owner can audit what the stop
                 # ended (:func:`cleared_record`); deleted here, so a boot whose owner
                 # never runs still leaves nothing for a later boot to restore.
-                for name, kind in ((YOLO_RECORD, "yolo"), (CHATS_RECORD, "chats")):
+                for name, kind in (
+                    (YOLO_RECORD, "yolo"),
+                    (CHATS_RECORD, "chats"),
+                    (CHAT_YOLO_RECORD, "chat_yolo"),
+                ):
                     _cleared[name] = read_record(name, kind)
                     remove_record(name)
                 _remove(mark)

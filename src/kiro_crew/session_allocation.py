@@ -1684,12 +1684,15 @@ class SessionAllocationService:
         return session.provider.is_process_alive()
 
     def get_approval_policy(self, key: str) -> str:
-        session = self._sessions.get(self._owner._fold_key(key))
+        folded = self._owner._fold_key(key)
+        session = self._sessions.get(folded)
         policy = session.approval_policy if session else ""
         if policy == "auto":
             from kiro_crew.approval_mode_policy import stored_auto_permitted
 
-            if not stored_auto_permitted():
+            if not (
+                stored_auto_permitted(folded) or (key != folded and stored_auto_permitted(key))
+            ):
                 return ""
         return policy
 
