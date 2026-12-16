@@ -800,6 +800,20 @@ describe('onCycleApprovalMode and onCyclePrevAgent shortcuts', () => {
     expect(api.chatSlotAgent).toHaveBeenCalledWith('slot-1', 'kirocrew')
   })
 
+  it('never cycles forward into YOLO, which Settings turns on', async () => {
+    const { api } = await import('../api/client')
+    const { store } = await import('../store')
+    ;(api.chatMode as ReturnType<typeof vi.fn>).mockClear()
+    store.dispatch({ type: 'dashboard/changeApprovalMode/fulfilled', payload: 'trust' })
+    store.dispatch({ type: 'dashboard/sseSlots', payload: [{ key: 'slot-1', messages: 0, running: false }] })
+    store.dispatch({ type: 'chat/setActiveSlot', payload: 'slot-1' })
+    renderWithProviders(<App />, { route: '/chat' })
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', altKey: true, shiftKey: true, bubbles: true }))
+    })
+    expect(api.chatMode).toHaveBeenCalledWith('normal', 'slot-1')
+  })
+
   it('cycles approval mode backward on Alt+Shift+V', async () => {
     const { api } = await import('../api/client')
     const { store } = await import('../store')

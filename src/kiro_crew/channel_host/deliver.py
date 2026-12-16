@@ -75,6 +75,19 @@ def _slot_trusted(slot: Any) -> bool:
     return bool(_slot_is_trusted(slot))
 
 
+def _yolo_holds(slot: Any) -> bool:
+    """Whether the live YOLO holds a message for *slot*: the gateway grant, or its own chat's.
+
+    The gateway grant holds every session, whether or not it reaches this slot now.
+    One chat's own YOLO (``chat_yolo``) holds only that chat, never every session.
+    """
+    from kiro_crew.dashboard import chat_yolo
+    from kiro_crew.dashboard.chat_utils_slots import effective_session_key
+    from kiro_crew.safety_override import safety_override
+
+    return bool(safety_override().is_active() or chat_yolo.live(effective_session_key(slot)))
+
+
 async def deliver_to_session(
     get_state: Callable[[], Optional["DashboardState"]], session_key: str, text: str
 ) -> bool:
@@ -89,7 +102,7 @@ async def deliver_to_session(
     if slot is None or slot.is_closing:
         logger.debug("channel host: session %r is not open; the message waits", session_key)
         return False
-    if state.is_yolo_active():
+    if state.is_yolo_active() and _yolo_holds(slot):
         # The turn this starts takes no owner grant (``untrusted`` below), whenever
         # the grant is turned on. While the dashboard's YOLO is live the message is
         # held as well, so a chat message never even starts beside that grant.

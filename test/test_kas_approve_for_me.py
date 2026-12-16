@@ -590,6 +590,8 @@ def test_re_picking_the_mode_it_already_holds_succeeds_during_a_turn(monkeypatch
             return resp.status, await resp.json()
 
     assert asyncio.run(_run()) == (200, {"ok": True, "approve_for_me": True})
+    # The pick is the chat's own even though nothing changed: All chats leaves it be.
+    assert slot._mode_own_pick is True
 
 
 def test_a_task_profile_bound_to_the_slots_agent_holds_it_off(_permitted, monkeypatch):

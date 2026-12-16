@@ -63,6 +63,8 @@ USER_STOP_FILE = "user-stop"
 YOLO_RECORD = "yolo.json"
 #: The chats that held Trust or Trust reads (``dashboard.chat_trust_restart``).
 CHATS_RECORD = "chats.json"
+#: Per-chat YOLO and whether Settings offers it (``dashboard.chat_yolo``).
+CHAT_YOLO_RECORD = "chat_yolo.json"
 
 #: Boot verdicts.
 VERDICT_USER_STOP = "user_stop"
@@ -466,7 +468,11 @@ def boot_verdict() -> str:
                 # Read before the delete, so each owner can audit what the stop
                 # ended (:func:`cleared_record`); deleted here, so a boot whose owner
                 # never runs still leaves nothing for a later boot to restore.
-                for name, kind in ((YOLO_RECORD, "yolo"), (CHATS_RECORD, "chats")):
+                for name, kind in (
+                    (YOLO_RECORD, "yolo"),
+                    (CHATS_RECORD, "chats"),
+                    (CHAT_YOLO_RECORD, "chat_yolo"),
+                ):
                     _cleared[name] = read_record(name, kind)
                     remove_record(name)
                 _remove(mark)

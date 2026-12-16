@@ -163,7 +163,7 @@ chat app -> server queue (cursor, sender allow list) --events_poll--> events shi
   steer is requeued without the mark); a busy or paused session leaves the cursor
   and the shim retries. A message is held, not delivered, while the `channels`
   policy denies the entry's `channel_type` (asked per message, so a deny needs no
-  restart), while a dashboard YOLO grant is live (`is_yolo_active`), and while the
+  restart), while the dashboard's gateway YOLO grant, or the session's own per-chat YOLO, is live (`deliver._yolo_holds`; another chat's own YOLO holds nothing here), and while the
   bot's session trusts all tools (`_slot_is_trusted`). A session that cannot take
   it (closed, no dashboard) leaves the cursor before that event, and the shim
   retries with back-off.

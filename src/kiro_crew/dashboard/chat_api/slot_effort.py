@@ -1076,12 +1076,21 @@ async def api_chat_slot_approve_for_me(request: web.Request) -> web.Response:
                 mode=mode,
                 resource=slot.key,
             )
+        from kiro_crew.dashboard import mode_scope
+
+        # Before this pick's first write: an All chats press in flight yields to it.
+        undo_pick = mode_scope.begin_pick(state, slot, own=enabled)
         keys = approve_for_me_keys(state)
         was_on = session_key in keys
         if was_on == enabled:
             # Already so: nothing changes, so a running turn is no reason to refuse.
+            # A pick of it is still this chat's own (All chats then leaves it alone).
+            if enabled:
+                await mode_scope.after_pick(state, slot, owner_set=True)
+                state.push_slots_update()
             return web.json_response({"ok": True, "approve_for_me": enabled})
         if _switch_target_busy(state, slot, session_key, provider):
+            undo_pick()
             return web.json_response(
                 {"error": "a turn is in flight", "code": "turn_in_flight"}, status=409
             )
@@ -1096,6 +1105,7 @@ async def api_chat_slot_approve_for_me(request: web.Request) -> web.Response:
                 audit_caller=lambda label: label,
             )
             if answer.status != 200:
+                undo_pick()
                 return answer
             keys.add(session_key)
         else:
@@ -1106,6 +1116,7 @@ async def api_chat_slot_approve_for_me(request: web.Request) -> web.Response:
                 keys.add(session_key)
             else:
                 keys.discard(session_key)
+            undo_pick()
             return web.json_response(
                 {"error": "a turn is in flight", "code": "turn_in_flight"}, status=409
             )
@@ -1118,6 +1129,10 @@ async def api_chat_slot_approve_for_me(request: web.Request) -> web.Response:
         )
     except Exception:
         logger.warning("SEL audit failed for approve-for-me change", exc_info=True)
+    from kiro_crew.dashboard import mode_scope
+
+    # A pick in this chat: its own, recorded for a restart, and it ends its own YOLO.
+    await mode_scope.after_pick(state, slot, owner_set=True)
     state.push_slots_update()
     logger.info("Slot %s approve_for_me switched to %s", name, enabled)
     return web.json_response({"ok": True, "approve_for_me": enabled})

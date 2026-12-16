@@ -44,7 +44,8 @@ function sessionEffortLevels(queryClient: QueryClient, slot: string, model: stri
 }
 // Approval-mode DISCRIMINANTS in escalating order, cycled by keyboard shortcut.
 // Sent to the backend and compared, never rendered — the picker has its own copy.
-const APPROVAL_MODE_LEVELS = ['normal', 'trust_reads', 'trust', 'yolo']
+// YOLO is not one: it is turned on in Settings > Security.
+const APPROVAL_MODE_LEVELS = ['normal', 'trust_reads', 'trust']
 
 /**
  * The shell's global keyboard entry points: the shortcuts modal, the command
@@ -282,7 +283,8 @@ export function useShellKeyboard({ toggleFocusMode, toggleNav, terminalEnabled, 
       const activeSlot = state.chat.activeSlot
       if (!activeSlot) return
       const current = state.dashboard.approvalMode || 'normal'
-      const idx = APPROVAL_MODE_LEVELS.indexOf(current)
+      // YOLO sits above the cycle, so one step back from it is its top, Trust.
+      const idx = current === 'yolo' ? APPROVAL_MODE_LEVELS.length : APPROVAL_MODE_LEVELS.indexOf(current)
       const prev = APPROVAL_MODE_LEVELS[(idx - 1 + APPROVAL_MODE_LEVELS.length) % APPROVAL_MODE_LEVELS.length]
       store.dispatch(changeApprovalMode({ mode: prev, slot: activeSlot }))
     },
