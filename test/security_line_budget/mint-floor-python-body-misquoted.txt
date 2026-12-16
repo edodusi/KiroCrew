@@ -1,0 +1,12 @@
++82
+The credential-mint floor reads a `python -` here-document body as Python when an
+escaped quote such as `'a\'b'` leaves a shell quote open. The shell reader then splits
+the whole text on whitespace, and a lone `*` from a Python string became a word that
+may glob to the CLI, so a body that names no product surface was refused. When every
+such body is Python that imports nothing, names no dunder and calls no code-running
+builtin (`_python_body_reaches_no_process`), the program is a bare `python`, and the
+text splits once those bodies are blanked (`_python_body_misquoted`), a word made only
+of glob characters is no program for the verb scan. A word that names the CLI, a body
+that imports or reaches a module, and a body a shell runs are read as before. The lines
+are the two helpers with their reasons, the lazy check in the verb scan, and the facade
+names.

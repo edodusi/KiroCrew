@@ -1,0 +1,81 @@
+"""Tests that a ``python -`` here-document body is read as Python by the credential-mint floor.
+
+In Python ``'a\\'b'`` is one string. A shell reader leaves that quote open and splits
+the whole text on whitespace, so a lone ``*`` in a string turns into a word that may
+glob to the CLI. When every body is Python that can start no process, such a word is
+no program. A word that names the CLI, a body that imports or reaches a module, and a
+body a shell runs are read as before.
+"""
+
+from __future__ import annotations
+
+import pytest
+from denied_commands_security_helpers import _NAME, _RULE_MINT, _TOK, _denied_by
+
+# Each test starts with the macOS libc and libproc handle caches unbuilt and puts them
+# back after, as every test of the test_denied_commands_security family does (see conftest.py).
+pytestmark = pytest.mark.usefixtures("fresh_darwin_libc_handles")
+
+_BS = "\\"
+
+
+def _py(body: str, program: str = "python3 -") -> str:
+    return f"{program} <<'EOF'\n{body}\nEOF"
+
+
+# A doc comment looked up in a design-system file, where the verb names a style token.
+_LOOKUP = f"start=s.index('/**{_BS}n * The cards{_BS}' and panels{_BS}' {_TOK} reads')"
+_STAR = f"f('x * a{_BS}' {_TOK} r')"
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        _py(_LOOKUP),
+        _py(_STAR),
+        _py(_STAR, "timeout 5 python3 -"),
+        f"cd /w && {_py(_STAR)}",
+        f"cat > s.py <<'EOF'\n{_STAR}\nEOF\npython3 s.py",
+        # The same text where the quotes pair up, or the string is double-quoted.
+        _py(f"f('/**{_BS}n * a {_TOK} r')"),
+        _py(f"start=s.index(\"/**{_BS}n * The cards' and panels' {_TOK} reads\")"),
+    ],
+)
+def test_python_body_with_an_escaped_quote_is_allowed(cmd):
+    assert _denied_by(cmd) is None
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        # A shell runs the body.
+        f"bash <<'EOF'\n{_NAME} {_TOK}\nEOF",
+        f"bash <<'EOF'\necho 'a{_BS}'b'\n{_NAME} {_TOK}\nEOF",
+        # The body names the CLI, its module or a process call, with the escaped quote.
+        _py(f"f('a{_BS}' {_NAME} {_TOK}')"),
+        _py(f"f('a{_BS}' ./bin/{_NAME} {_TOK}')"),
+        _py(f"f('a{_BS}' kiro?rew {_TOK}')"),
+        _py(f"f('a{_BS}' * {_NAME} {_TOK}')"),
+        _py(f"f('a{_BS}' python -m kiro_crew {_TOK}')"),
+        _py(f"import os\nos.system('{_NAME} {_TOK} # it{_BS}'s')"),
+        _py(f"import subprocess\nx = 'a{_BS}'b'\nsubprocess.run(['{_NAME}', '{_TOK}'])"),
+        _py(f"x = 'a{_BS}'b'\nimport kiro_crew.cli"),
+        _py(f"x = 'a{_BS}'b'\nfrom kiro_crew.cli import main\nmain(['{_TOK}'])"),
+        # The body can reach a module that runs a command, so its strings may reach a shell.
+        _py(f"import os\nos.system('a{_BS}' * {_TOK}')"),
+        _py(f"().__class__\n{_STAR}"),
+        _py(f"exec('a')\n{_STAR}"),
+        _py(f"getattr(f, 'x')\n{_STAR}"),
+        _py(f"{_STAR}\nimport os"),
+        # The program is a path, the body is no Python, or the text is not one program.
+        _py(_STAR, "./venv/bin/python3 -"),
+        _py(f"f('a{_BS}' * {_TOK}'"),
+        f"python3 - <<EOF\n{_STAR}\nEOF",
+        _py(_STAR) + " | cat",
+        _py(f"f('a{_BS}' x')") + f"\n* {_TOK}",
+        _py(f"f('a{_BS}' x')") + f"\n{_NAME} {_TOK}",
+        f"python3 - <<'EOF'\r\n{_STAR}\r\nEOF",
+    ],
+)
+def test_mint_forms_stay_refused(cmd):
+    assert (_denied_by(cmd) or "").startswith(_RULE_MINT)

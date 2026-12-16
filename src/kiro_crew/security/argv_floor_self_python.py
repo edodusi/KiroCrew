@@ -161,6 +161,32 @@ def _python_body_is_data(body: str) -> bool:
     return True
 
 
+#: Builtins that run code or reach a module without an import statement.
+_PYTHON_REACHING_BUILTINS = frozenset(
+    {"exec", "eval", "compile", "getattr", "globals", "locals", "vars", "breakpoint", "help"}
+)
+
+
+def _python_body_reaches_no_process(body: str) -> bool:
+    """True if *body* parses as Python that can start no process.
+
+    It imports nothing, names no ``__dunder__`` (``().__class__`` walks to ``os``), and
+    names no builtin of :data:`_PYTHON_REACHING_BUILTINS`. Without those a program has
+    no module that runs a command, so no string of it reaches a shell.
+    """
+    try:
+        tree = ast.parse(body)
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            return False
+        name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", None)
+        if isinstance(name, str) and (name.startswith("__") or name in _PYTHON_REACHING_BUILTINS):
+            return False
+    return True
+
+
 #: An ``ast.walk`` node count above which a ``python -`` body is not classified but
 #: kept under the old read: a deep tree is unusual for a data script and bounds the
 #: recursive inert walk well under the recursion limit.

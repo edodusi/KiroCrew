@@ -326,6 +326,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _DEV_MODE_CONFIRM_FLAG,
         _DIR_LOOP_BODY_PROGRAMS,
         _ENV_ASSIGN_PREFIX_RE,
+        _GLOB_ONLY_WORD_RE,
         _HEREDOC_DATA_PROGRAMS,
         _HEREDOC_OPENER_RE,
         _PYTHON_INERT_OPTIONS,
@@ -359,6 +360,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _operands_lead_with,
         _powershell_assignment,
         _powershell_tokens,
+        _python_body_misquoted,
         _python_stdin_program,
         _quoted_assignment_scripts,
         _self_cli_operands,
@@ -380,6 +382,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _PYTHON_BODY_NODE_CAP,
         _PYTHON_INERT_CALL_NAMES,
         _PYTHON_INERT_CTORS,
+        _PYTHON_REACHING_BUILTINS,
         _PYTHON_WRITE_METHODS,
         _assign_target_rebinds,
         _ast_arg_is_constant,
@@ -387,6 +390,7 @@ if TYPE_CHECKING:  # every owner-defined name in _EXPORTS, for type checkers and
         _ast_expr_is_inert,
         _import_rebinds_accepted_name,
         _python_body_is_data,
+        _python_body_reaches_no_process,
     )
     from kiro_crew.security.argv_floor_self_service import (  # noqa: F401
         _AMBIGUOUS_SHORTS,
