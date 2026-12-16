@@ -452,6 +452,7 @@ export type CommentList = {
 export type Conversation = {
     created_at: Timestamp;
     crew?: {
+        chat?: ConversationChat;
         /**
          * This conversation stream's latest seq (for resync).
          */
@@ -463,6 +464,34 @@ export type Conversation = {
     id: string;
     metadata?: Metadata;
     object: 'conversation';
+};
+
+/**
+ * Only on a conversation an app created with crew.chat: the chat in the owner's dashboard (proposed amendment, 2026-12-15). title, folder and tags are what the app asked for. state is open while the chat is in the sidebar, archived after the app archived it, and closed after the owner closed it.
+ */
+export type ConversationChat = {
+    folder: string | null;
+    state: 'open' | 'archived' | 'closed';
+    tags: Array<string>;
+    title: string;
+};
+
+/**
+ * Opens the conversation as a chat in the owner's sidebar (proposed amendment, 2026-12-15). Needs chats:write and the installed_app_crew_api feature preview; with the preview off it is ignored.
+ */
+export type ConversationChatRequest = {
+    /**
+     * A folder name, not a path: no slash, no backslash, no leading dot, no control character. The folder this grant made under that name, made when there is none.
+     */
+    folder?: string;
+    /**
+     * Names of tags in the owner's tag list.
+     */
+    tags?: Array<string>;
+    /**
+     * Trimmed. Left out, the chat is named as any new chat is.
+     */
+    title?: string;
 };
 
 export type ConversationItem = MessageItem | FunctionCallItem | McpCallItem | McpApprovalRequestItem;
@@ -509,6 +538,9 @@ export type CreateCommentRequest = {
 };
 
 export type CreateConversationRequest = {
+    crew?: {
+        chat?: ConversationChatRequest;
+    };
     /**
      * Initial items are not accepted (they would put a conversation that never happened into history).
      */
@@ -990,7 +1022,7 @@ export type GrantRequest = {
      */
     sample_titles?: Array<string>;
     /**
-     * What a requested scope means, in words for the owner, keyed by scope. Holds bots:chat, chats:list and knowledge:read when the request asks for them and is empty otherwise. The bots:chat text says that every tool call of the Bot waits for the owner's answer, that the Bot replies and does not act when nobody answers, and what each memory setting does (amendment, accepted by a maintainer on 2026-12-03). The chats:list text says the app sees each chat's title, agent or Bot, parent chat, times, who wrote last and whether it waits, that a title can repeat a path, a name or an identifier, that titles can be hidden, and that nothing else written in a chat is shown (amendment, 2026-12-06, proposed). The knowledge:read text says the app reads the title and a short excerpt of each match and changes nothing, that each search also queries every remote source in the library, such as an Amazon Bedrock knowledge base, and that those queries can be billed to the cloud account the source uses, and that how often an app searches is not limited yet (amendment, 2026-12-14, proposed).
+     * What a requested scope means, in words for the owner, keyed by scope. Holds bots:chat, chats:list, knowledge:read and chats:write when the request asks for them and is empty otherwise. The bots:chat text says that every tool call of the Bot waits for the owner's answer, that the Bot replies and does not act when nobody answers, and what each memory setting does (amendment, accepted by a maintainer on 2026-12-03). The chats:list text says the app sees each chat's title, agent or Bot, parent chat, times, who wrote last and whether it waits, that a title can repeat a path, a name or an identifier, that titles can be hidden, and that nothing else written in a chat is shown (amendment, 2026-12-06, proposed). The knowledge:read text says the app reads the title and a short excerpt of each match and changes nothing, that each search also queries every remote source in the library, such as an Amazon Bedrock knowledge base, and that those queries can be billed to the cloud account the source uses, and that how often an app searches is not limited yet (amendment, 2026-12-14, proposed). The chats:write text says the app opens, files, tags and closes chats in the sidebar that show its name, that it reads everything said in them, what the owner types included, and that every tool call in them still waits for the owner (amendment, 2026-12-15, proposed).
      */
     scope_notices?: {
         [key: string]: string;
@@ -2118,6 +2150,66 @@ export type UpdateConversationResponses = {
 };
 
 export type UpdateConversationResponse = UpdateConversationResponses[keyof UpdateConversationResponses];
+
+export type ArchiveConversationData = {
+    body?: never;
+    headers?: {
+        /**
+         * The minor version the client was written for. Without it, the server answers with 1.0 behaviour. The server never refuses a request because this version is old.
+         */
+        'Crew-API-Version'?: string;
+        /**
+         * A caller may supply its own; an id assigned by an intermediary in front of the gateway wins.
+         */
+        'X-Request-Id'?: string;
+    };
+    path: {
+        /**
+         * conv_ id
+         */
+        conversation_id: string;
+    };
+    query?: never;
+    url: '/v1/conversations/{conversation_id}/archive';
+};
+
+export type ArchiveConversationErrors = {
+    /**
+     * 401: invalid_token, token_revoked, third_party_disabled. Carries X-Crew-Quota-* on delegated-credential requests.
+     */
+    401: Error;
+    /**
+     * 403: grant_paused, entitlement_required, insufficient_scope, approval_requires_first_party, tool_not_registered, connector_definition_changed, use_responses_api. Carries X-Crew-Quota-* on delegated-credential requests.
+     */
+    403: Error;
+    /**
+     * 404: not_found, model_not_found, idempotency_result_gone (amendment, 2026-12-03, proposed). Carries X-Crew-Quota-* on delegated-credential requests.
+     */
+    404: Error;
+    /**
+     * 409: response_in_progress, approval_already_resolved, idempotency_key_in_use (amendment, 2026-12-03, proposed). Carries X-Crew-Quota-* on delegated-credential requests.
+     */
+    409: Error;
+    /**
+     * 500: internal_error. Carries X-Crew-Quota-* on delegated-credential requests.
+     */
+    500: Error;
+    /**
+     * 503: instance_unavailable. Carries X-Crew-Quota-* on delegated-credential requests.
+     */
+    503: Error;
+};
+
+export type ArchiveConversationError = ArchiveConversationErrors[keyof ArchiveConversationErrors];
+
+export type ArchiveConversationResponses = {
+    /**
+     * Success. The conversation, with crew.chat.state archived.
+     */
+    200: Conversation;
+};
+
+export type ArchiveConversationResponse = ArchiveConversationResponses[keyof ArchiveConversationResponses];
 
 export type ListConversationItemsData = {
     body?: never;

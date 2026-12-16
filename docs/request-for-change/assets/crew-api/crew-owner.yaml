@@ -2136,8 +2136,8 @@ components:
           type: object
           additionalProperties:
             type: string
-          description: 'What a requested scope means, in words for the owner, keyed by scope. Holds bots:chat, chats:list and
-            knowledge:read when the request asks for them and is empty otherwise. The bots:chat text says that every tool call of the Bot waits
+          description: 'What a requested scope means, in words for the owner, keyed by scope. Holds bots:chat, chats:list,
+            knowledge:read and chats:write when the request asks for them and is empty otherwise. The bots:chat text says that every tool call of the Bot waits
             for the owner''s answer, that the Bot replies and does not act when nobody answers, and what each memory
             setting does (amendment, accepted by a maintainer on 2026-12-03). The chats:list text says the
             app sees each chat''s title, agent or Bot, parent chat, times, who wrote last and whether it waits, that a
@@ -2146,7 +2146,9 @@ components:
             the title and a short excerpt of each match and changes nothing, that each search also queries every remote
             source in the library, such as an Amazon Bedrock knowledge base, and that those queries can be billed to the
             cloud account the source uses, and that how often an app searches is not limited yet (amendment,
-            2026-12-14, proposed).'
+            2026-12-14, proposed). The chats:write text says the app opens, files, tags and closes chats in the
+            sidebar that show its name, that it reads everything said in them, what the owner types included, and
+            that every tool call in them still waits for the owner (amendment, 2026-12-15, proposed).'
         granted_memory:
           enum:
           - read

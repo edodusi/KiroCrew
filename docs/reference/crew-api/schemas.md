@@ -406,6 +406,27 @@ What the user agreed to for this app: its capability bundle, scopes and webhook 
 | `metadata` | [Metadata](schemas.md#metadata) | no | At most 16 pairs; keys up to 64 characters, values up to 512 (same as OpenAI). |
 | `crew` | object | no |  |
 
+## ConversationChat
+
+Only on a conversation an app created with crew.chat: the chat in the owner's dashboard (proposed amendment, 2026-12-15). title, folder and tags are what the app asked for. state is open while the chat is in the sidebar, archived after the app archived it, and closed after the owner closed it.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `title` | string | yes |  |
+| `folder` | string or null | yes |  |
+| `tags` | array of string | yes |  |
+| `state` | `open`, `archived`, `closed` | yes |  |
+
+## ConversationChatRequest
+
+Opens the conversation as a chat in the owner's sidebar (proposed amendment, 2026-12-15). Needs chats:write and the installed_app_crew_api feature preview; with the preview off it is ignored.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `title` | string | no | Trimmed. Left out, the chat is named as any new chat is. |
+| `folder` | string | no | A folder name, not a path: no slash, no backslash, no leading dot, no control character. The folder this grant made under that name, made when there is none. |
+| `tags` | array of string | no | Names of tags in the owner's tag list. |
+
 ## ConversationItem
 
 Type: [MessageItem](schemas.md#messageitem) or [FunctionCallItem](schemas.md#functioncallitem) or [McpCallItem](schemas.md#mcpcallitem) or [McpApprovalRequestItem](schemas.md#mcpapprovalrequestitem).
@@ -463,6 +484,7 @@ Create a helper Bot. The prompt and tools come from a template in the manifest t
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `metadata` | [Metadata](schemas.md#metadata) | no | At most 16 pairs; keys up to 64 characters, values up to 512 (same as OpenAI). |
+| `crew` | object | no |  |
 | `items` | array of any | no | Initial items are not accepted (they would put a conversation that never happened into history). |
 
 ## CreateEntryGrantRequest
@@ -757,7 +779,7 @@ The owner's recorded Bot selection, returned by the grants list; GET /v1/crew/bo
 | `decided_by` | object or null | no | Who answered: the kind of caller, never a token (amendment, accepted by a maintainer on 2026-12-02) |
 | `granted_scopes` | array of string | no | Only when approved; what the owner gave, which may be fewer than requested (amendment, accepted by a maintainer on 2026-12-02) |
 | `granted_entitlements` | array of [Entitlement](schemas.md#entitlement) | no | Only when approved; the entitlements the owner gave, which may be none (proposed amendment, 2026-12-07). |
-| `scope_notices` | object | no | What a requested scope means, in words for the owner, keyed by scope. Holds bots:chat, chats:list and knowledge:read when the request asks for them and is empty otherwise. The bots:chat text says that every tool call of the Bot waits for the owner's answer, that the Bot replies and does not act when nobody answers, and what each memory setting does (amendment, accepted by a maintainer on 2026-12-03). The chats:list text says the app sees each chat's title, agent or Bot, parent chat, times, who wrote last and whether it waits, that a title can repeat a path, a name or an identifier, that titles can be hidden, and that nothing else written in a chat is shown (amendment, 2026-12-06, proposed). The knowledge:read text says the app reads the title and a short excerpt of each match and changes nothing, that each search also queries every remote source in the library, such as an Amazon Bedrock knowledge base, and that those queries can be billed to the cloud account the source uses, and that how often an app searches is not limited yet (amendment, 2026-12-14, proposed). |
+| `scope_notices` | object | no | What a requested scope means, in words for the owner, keyed by scope. Holds bots:chat, chats:list, knowledge:read and chats:write when the request asks for them and is empty otherwise. The bots:chat text says that every tool call of the Bot waits for the owner's answer, that the Bot replies and does not act when nobody answers, and what each memory setting does (amendment, accepted by a maintainer on 2026-12-03). The chats:list text says the app sees each chat's title, agent or Bot, parent chat, times, who wrote last and whether it waits, that a title can repeat a path, a name or an identifier, that titles can be hidden, and that nothing else written in a chat is shown (amendment, 2026-12-06, proposed). The knowledge:read text says the app reads the title and a short excerpt of each match and changes nothing, that each search also queries every remote source in the library, such as an Amazon Bedrock knowledge base, and that those queries can be billed to the cloud account the source uses, and that how often an app searches is not limited yet (amendment, 2026-12-14, proposed). The chats:write text says the app opens, files, tags and closes chats in the sidebar that show its name, that it reads everything said in them, what the owner types included, and that every tool call in them still waits for the owner (amendment, 2026-12-15, proposed). |
 | `granted_memory` | `read`, `read_write`, `none`, `null` | no | Only when approved; the memory setting given with bots:chat, null when that scope was not given (amendment, accepted by a maintainer on 2026-12-03) |
 | `sample_titles` | array of string | no | Only on a pending request that asks for chats:list; up to three titles of the newest chats the scope would list, redacted and cut as the app would get them, so the owner sees what titles show (amendment, 2026-12-06, proposed). |
 | `granted_chat_titles` | boolean or null | no | Only when approved; whether chat rows carry titles, null when chats:list was not given (amendment, 2026-12-06, proposed) |

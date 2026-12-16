@@ -38,6 +38,7 @@ from kiro_crew.dashboard.crew_api_conversations import (
     ConversationStore,
     audit,
     caller_of,
+    live_slots,
     missing,
     refused,
     served,
@@ -112,7 +113,8 @@ async def _list(request: web.Request) -> web.Response:
     except OSError:
         return unavailable(request)
     await audit(request, LIST_OPERATION, f"conversations={len(records)}")
-    rows = [served(record, store.is_busy(record["id"])) for record in records]
+    slots = live_slots(request)
+    rows = [served(record, store.is_busy(record["id"]), slots) for record in records]
     try:
         return web.json_response(_page(rows, limit, newest_first, after))
     except _Invalid as invalid:

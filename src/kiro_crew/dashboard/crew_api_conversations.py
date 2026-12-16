@@ -8,8 +8,9 @@ A conversation is the turns ``POST /v1/responses`` ran one after another under o
 record holds the conversation's ``metadata``, the ids of its turns whose records were
 kept, the ``model`` its latest turn asked for, and who made it. ``POST
 /v1/responses`` reads those turns' own records to give a later turn what came before
-(``crew_api_responses``). A dashboard chat is not a conversation, and no conversation
-is a dashboard chat.
+(``crew_api_responses``). A dashboard chat is not a conversation. A conversation is
+not a dashboard chat either, unless an app created it with ``crew.chat``
+(``crew_api_chat_conversations``): its turns then run in that one chat.
 
 What these routes serve:
 
@@ -33,6 +34,10 @@ What these routes serve:
   records of the turns it lists. ``409 response_in_progress`` while a turn runs in
   it; the delete holds the conversation as a turn does, so a turn asked for during
   it is ``409`` too.
+* ``POST /v1/conversations/{conversation_id}/archive``: closes the chat of a
+  conversation an app made with ``crew.chat`` and keeps the conversation
+  (``crew_api_chat_conversations``). With ``crew.chat``, ``POST /v1/conversations``
+  also opens that chat, and ``DELETE`` closes it before the records go.
 * Each conversation made, here or by a turn that starts one, and each one deleted is
   announced on the instance stream (``crew_api_instance_events``), once its record is
   written or removed. A conversation removed because its time is up is not.
@@ -64,6 +69,7 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -72,6 +78,7 @@ from aiohttp import web
 
 from kiro_crew import platform_compat
 from kiro_crew.atomic_write import atomic_write, fsync_dir, read_bytes_with_retry
+from kiro_crew.dashboard import crew_api_chat_conversations as work_chats
 from kiro_crew.dashboard import crew_api_idempotency as idempotency
 from kiro_crew.dashboard.crew_api_approval_records import set_aside
 from kiro_crew.dashboard.crew_api_auth import OWNER_ONLY_PUBLIC_ROUTES
@@ -114,6 +121,8 @@ READ_OPERATION: Final = OWNER_ONLY_PUBLIC_ROUTES[READ_PATH]
 #: and every method of a path it names is behind the owner gate.
 UPDATE_OPERATION: Final = "crew_api.conversations.update"
 DELETE_OPERATION: Final = "crew_api.conversations.delete"
+ARCHIVE_PATH: Final = "/v1/conversations/{conversation_id}/archive"
+ARCHIVE_OPERATION: Final = OWNER_ONLY_PUBLIC_ROUTES[ARCHIVE_PATH]
 
 #: The most of a record file that is read, and so the most that is written. A record
 #: holds 16 metadata pairs and one 37-character id for each turn that was kept. The
@@ -138,6 +147,9 @@ FIELDS: Final = (
     "created_by_grant",
     "namespace",
 )
+#: A record of a conversation that is also a chat in the owner's dashboard holds this
+#: field too (``crew_api_chat_conversations``); every other record has none.
+CHAT_FIELD: Final = "chat"
 _SUFFIX: Final = ".json"
 _ASIDE: Final = ".damaged-"
 
@@ -193,8 +205,10 @@ def metadata_refusal(given: Any) -> str | None:
 
 def _checked(raw: Any, conversation_id: str) -> dict[str, Any]:
     """A stored record, or ``ValueError``: a record is never half believed."""
-    if not isinstance(raw, dict) or set(raw) != set(FIELDS):
+    if not isinstance(raw, dict) or set(raw) - {CHAT_FIELD} != set(FIELDS):
         raise ValueError("conversation record has the wrong fields")
+    if CHAT_FIELD in raw and not work_chats.checked(raw[CHAT_FIELD], conversation_id):
+        raise ValueError("conversation record has a wrong chat")
     grant, model, turns = raw["created_by_grant"], raw["model"], raw["turns"]
     if not (
         raw["id"] == conversation_id
@@ -283,7 +297,10 @@ class ConversationStore:
     # ── the records ─────────────────────────────────────────────────────────
 
     def _write(self, record: dict[str, Any]) -> None:
-        serialized = json.dumps({name: record[name] for name in FIELDS}) + "\n"
+        kept = {name: record[name] for name in FIELDS}
+        if CHAT_FIELD in record:
+            kept[CHAT_FIELD] = record[CHAT_FIELD]
+        serialized = json.dumps(kept) + "\n"
         if len(serialized) > MAX_FILE_BYTES:
             # ASCII, so characters are bytes. Never a file that could not be read back.
             raise ValueError("the conversation record is too large to keep")
@@ -311,9 +328,15 @@ class ConversationStore:
             )
 
     def create(
-        self, metadata: dict[str, str], caller: Caller, *, conversation_id: str | None = None
+        self,
+        metadata: dict[str, str],
+        caller: Caller,
+        *,
+        conversation_id: str | None = None,
+        chat: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Make and keep a conversation of *caller* with no turn in it."""
+        """Make and keep a conversation of *caller* with no turn in it; *chat* is the
+        ``chat`` field of one that is also a chat in the owner's dashboard."""
         now = int(self.clock())
         record = {
             "id": conversation_id if conversation_id is not None else "conv_" + uuid.uuid4().hex,
@@ -325,6 +348,8 @@ class ConversationStore:
             "created_by_grant": caller.grant,
             "namespace": NAMESPACE,
         }
+        if chat is not None:
+            record[CHAT_FIELD] = chat
         instance = self.instance
         with RETENTION_LOCK, instance.change():
             # Written first: a record that is not written is announced to nobody.
@@ -484,6 +509,18 @@ class ConversationStore:
             self._write(record)
             return record
 
+    def set_archived(self, conversation_id: str, caller: Caller) -> dict[str, Any] | None:
+        """Mark the chat of *caller*'s conversation archived; the record as it is now,
+        ``None`` when the conversation is not the caller's or is not a chat."""
+        with RETENTION_LOCK:
+            record = self.load(conversation_id, caller)
+            if record is None or CHAT_FIELD not in record:
+                return None
+            if not record[CHAT_FIELD]["archived"]:
+                record[CHAT_FIELD]["archived"] = True
+                self._write(record)
+            return record
+
     def delete(self, conversation_id: str, caller: Caller, responses: ResponseStore) -> bool:
         """Remove *caller*'s conversation and the records of the turns it lists;
         ``False`` when the conversation is not the caller's to remove.
@@ -589,11 +626,16 @@ class ConversationStore:
 # ── the routes ──────────────────────────────────────────────────────────────
 
 
-def served(record: dict[str, Any], busy: bool) -> dict[str, Any]:
-    """The ``Conversation`` object of *record*. ``metadata`` goes back as it was sent."""
+def served(record: dict[str, Any], busy: bool, slots: Any = None) -> dict[str, Any]:
+    """The ``Conversation`` object of *record*. ``metadata`` goes back as it was sent.
+
+    *slots* are the live slots, by key, that say whether a chat is still open.
+    """
     crew: dict[str, Any] = {"title": None, "status": "running" if busy else "idle"}
     if record["model"] is not None:
         crew["model"] = record["model"]
+    if CHAT_FIELD in record:
+        crew["chat"] = work_chats.served(record[CHAT_FIELD], slots)
     return {
         "id": record["id"],
         "object": "conversation",
@@ -601,6 +643,12 @@ def served(record: dict[str, Any], busy: bool) -> dict[str, Any]:
         "metadata": record["metadata"],
         "crew": crew,
     }
+
+
+def live_slots(request: web.Request) -> Any:
+    """The gateway's live slots by key, which say whether a chat is open; ``None``
+    for an application with no dashboard state."""
+    return getattr(request.app.get("state"), "_slots", None)
 
 
 def _bad(request: web.Request, message: str) -> web.Response:
@@ -662,11 +710,24 @@ async def _create(request: web.Request) -> web.StreamResponse:
     refusal = metadata_refusal(metadata)
     if refusal is not None:
         return _bad(request, refusal)
-    return await idempotency.run_once(request, body, lambda: _created(request, metadata))
+    try:
+        chat = work_chats.asked(request, body)
+    except work_chats.ChatRefused as refused_chat:
+        await audit(request, CREATE_OPERATION, f"status={refused_chat.status}", refused_chat.code)
+        return _chat_refused(request, refused_chat)
+    return await idempotency.run_once(request, body, lambda: _created(request, metadata, chat))
+
+
+def _chat_refused(request: web.Request, refusal: work_chats.ChatRefused) -> web.Response:
+    return contract_error(refusal.status, refusal.code, refusal.message, request_id_for(request))
 
 
 def _create_within_limit(
-    store: ConversationStore, metadata: dict[str, Any], caller: Caller
+    store: ConversationStore,
+    metadata: dict[str, Any],
+    caller: Caller,
+    conversation_id: str | None = None,
+    chat: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """A new conversation of *caller*; ``None``, with nothing written, when *caller* is a
     grant that already keeps :data:`GRANT_EMPTY_CONVERSATIONS_MAX` with no turn in them.
@@ -674,33 +735,88 @@ def _create_within_limit(
     Counted before the write and not under one lock, which every caller's turns share:
     requests that run at the same time can each take the last place.
     """
-    if caller.grant is not None:
-        empty = sum(1 for record in store.listed(caller) if not record["turns"])
-        if empty >= GRANT_EMPTY_CONVERSATIONS_MAX:
-            return None
-    return store.create(metadata, caller)
+    if _at_limit(store, caller):
+        return None
+    if chat is None:
+        return store.create(metadata, caller)
+    return store.create(metadata, caller, conversation_id=conversation_id, chat=chat)
 
 
-async def _created(request: web.Request, metadata: dict[str, Any]) -> web.Response:
+def _at_limit(store: ConversationStore, caller: Caller) -> bool:
+    """Whether *caller* is a grant that keeps :data:`GRANT_EMPTY_CONVERSATIONS_MAX`
+    conversations with no turn in them. Raises the ``OSError`` of a record."""
+    if caller.grant is None:
+        return False
+    empty = sum(1 for record in store.listed(caller) if not record["turns"])
+    return empty >= GRANT_EMPTY_CONVERSATIONS_MAX
+
+
+async def _limit_reached(request: web.Request) -> web.Response:
+    # 403 and not 429, as ``comment_limit_reached``: only a turn in one or a delete
+    # makes room, so waiting does not help, and SDKs retry 429 by themselves.
+    await audit(request, CREATE_OPERATION, "status=403", "conversation_limit_reached")
+    return contract_error(
+        403,
+        "conversation_limit_reached",
+        f"this app keeps {GRANT_EMPTY_CONVERSATIONS_MAX} conversations with no turn in "
+        "them, the most it can; run a turn in one or delete one",
+        request_id_for(request),
+    )
+
+
+class _RecordNotCreated(Exception):
+    """The record step failed to write or refused its conversation limit."""
+
+    def __init__(self, *, write_failed: bool) -> None:
+        super().__init__()
+        self.write_failed = write_failed
+
+
+async def _created(
+    request: web.Request, metadata: dict[str, Any], ask: work_chats.ChatAsk | None
+) -> web.Response:
     store: ConversationStore = request.app[CONVERSATIONS_KEY]
+    caller = caller_of(request)
+    conversation_id = "conv_" + uuid.uuid4().hex
+    chat = None if ask is None else work_chats.record_of(ask, conversation_id)
+    if ask is not None:
+        # Before the chat opens, so a create over the limit spends no session budget
+        # and leaves no slot, folder or History entry. The count in the write below
+        # stays the gate: a create that runs at the same time can pass both.
+        try:
+            full = await asyncio.to_thread(_at_limit, store, caller)
+        except OSError as exc:
+            logger.warning("Crew API conversations were not counted: %s", type(exc).__name__)
+            await audit(request, CREATE_OPERATION, "status=503", "instance_unavailable")
+            return unavailable(request)
+        if full:
+            return await _limit_reached(request)
     try:
-        record = await asyncio.to_thread(_create_within_limit, store, metadata, caller_of(request))
-    except (OSError, ValueError) as exc:
-        logger.warning("Crew API conversation was not recorded: %s", type(exc).__name__)
-        return unavailable(request)
-    if record is None:
-        # 403 and not 429, as ``comment_limit_reached``: only a turn in one or a delete
-        # makes room, so waiting does not help, and SDKs retry 429 by themselves.
-        await audit(request, CREATE_OPERATION, "status=403", "conversation_limit_reached")
-        return contract_error(
-            403,
-            "conversation_limit_reached",
-            f"this app keeps {GRANT_EMPTY_CONVERSATIONS_MAX} conversations with no turn in "
-            "them, the most it can; run a turn in one or delete one",
-            request_id_for(request),
-        )
+        async with AsyncExitStack() as creation:
+            if ask is not None:
+                await creation.enter_async_context(
+                    work_chats.open_chat(request, conversation_id, ask)
+                )
+            try:
+                record = await asyncio.to_thread(
+                    _create_within_limit, store, metadata, caller, conversation_id, chat
+                )
+            except (OSError, ValueError) as exc:
+                logger.warning("Crew API conversation was not recorded: %s", type(exc).__name__)
+                raise _RecordNotCreated(write_failed=True) from None
+            if record is None:
+                raise _RecordNotCreated(write_failed=False)
+    except _RecordNotCreated as refusal:
+        if refusal.write_failed:
+            await audit(request, CREATE_OPERATION, "status=503", "instance_unavailable")
+            return unavailable(request)
+        return await _limit_reached(request)
+    except work_chats.ChatRefused as refusal:
+        await audit(request, CREATE_OPERATION, f"status={refusal.status}", refusal.code)
+        return _chat_refused(request, refusal)
+    assert record is not None  # The creation context never suppresses a refusal.
     await audit(request, CREATE_OPERATION, f"conversation={record['id']}")
-    return web.json_response(served(record, False))
+    return web.json_response(served(record, False, live_slots(request)))
 
 
 async def _read(request: web.Request) -> web.Response:
@@ -718,7 +834,7 @@ async def _read(request: web.Request) -> web.Response:
     await audit(request, READ_OPERATION, f"conversation={named} found={'yes' if record else 'no'}")
     if record is None:
         return missing(request)
-    return web.json_response(served(record, store.is_busy(conversation_id)))
+    return web.json_response(served(record, store.is_busy(conversation_id), live_slots(request)))
 
 
 async def _update(request: web.Request) -> web.StreamResponse:
@@ -753,7 +869,7 @@ async def _updated(request: web.Request, metadata: dict[str, Any]) -> web.Respon
     )
     if record is None:
         return missing(request)
-    return web.json_response(served(record, store.is_busy(conversation_id)))
+    return web.json_response(served(record, store.is_busy(conversation_id), live_slots(request)))
 
 
 async def busy_is_callers(store: ConversationStore, conversation_id: str, caller: Caller) -> bool:
@@ -766,6 +882,88 @@ async def busy_is_callers(store: ConversationStore, conversation_id: str, caller
     return await asyncio.to_thread(store.load, conversation_id, caller) is not None
 
 
+async def _taken(
+    request: web.Request, store: ConversationStore, operation: str
+) -> web.Response | None:
+    """Take the request's conversation as a turn takes it; the refusal when it is not
+    the caller's or a turn runs in it."""
+    conversation_id = request.match_info["conversation_id"]
+    if not is_conversation_id(conversation_id):
+        await audit(request, operation, "conversation=invalid found=no")
+        return missing(request)
+    if store.claim(conversation_id):
+        return None
+    try:
+        mine = await busy_is_callers(store, conversation_id, caller_of(request))
+    except OSError as exc:
+        logger.warning("Crew API conversation was not read: %s", type(exc).__name__)
+        await audit(request, operation, "status=503", "instance_unavailable")
+        return unavailable(request)
+    if not mine:
+        await audit(request, operation, f"conversation={conversation_id} found=no")
+        return missing(request)
+    await audit(request, operation, "status=409", "response_in_progress")
+    return contract_error(
+        409, "response_in_progress", "the conversation has a turn running", request_id_for(request)
+    )
+
+
+async def _close_chat(
+    request: web.Request, record: dict[str, Any], operation: str
+) -> web.Response | None:
+    """Close the chat of the caller's *record*, when it has one; the refusal when it
+    could not be closed."""
+    if CHAT_FIELD not in record:
+        return None
+    claim = work_chats.LOCAL_GRANT_APP_PREFIX + str(record["created_by_grant"])
+    try:
+        await work_chats.close(request.app["state"], record[CHAT_FIELD], claim)
+    except work_chats.ChatRefused as refusal:
+        await audit(request, operation, f"status={refusal.status}", refusal.code)
+        return _chat_refused(request, refusal)
+    return None
+
+
+async def _archive(request: web.Request) -> web.Response:
+    denied = await refused(request, ARCHIVE_OPERATION)
+    if denied is not None:
+        return denied
+    store: ConversationStore = request.app[CONVERSATIONS_KEY]
+    conversation_id = request.match_info["conversation_id"]
+    caller = caller_of(request)
+    taken = await _taken(request, store, ARCHIVE_OPERATION)
+    if taken is not None:
+        return taken
+    try:
+        try:
+            record = await asyncio.to_thread(store.load, conversation_id, caller)
+        except OSError:
+            await audit(request, ARCHIVE_OPERATION, "status=503", "instance_unavailable")
+            return unavailable(request)
+        if record is None or CHAT_FIELD not in record:
+            await audit(request, ARCHIVE_OPERATION, f"conversation={conversation_id} found=no")
+            return missing(request)
+        closing = await _close_chat(request, record, ARCHIVE_OPERATION)
+        if closing is not None:
+            return closing
+        try:
+            record = await asyncio.to_thread(store.set_archived, conversation_id, caller)
+        except (OSError, ValueError) as exc:
+            logger.warning("Crew API chat was not marked archived: %s", type(exc).__name__)
+            await audit(request, ARCHIVE_OPERATION, "status=503", "instance_unavailable")
+            return unavailable(request)
+    finally:
+        store.release(conversation_id)
+    await audit(
+        request,
+        ARCHIVE_OPERATION,
+        f"conversation={conversation_id} found={'yes' if record else 'no'}",
+    )
+    if record is None:
+        return missing(request)
+    return web.json_response(served(record, False, live_slots(request)))
+
+
 async def _delete(request: web.Request) -> web.Response:
     denied = await refused(request, DELETE_OPERATION)
     if denied is not None:
@@ -774,30 +972,25 @@ async def _delete(request: web.Request) -> web.Response:
     responses: ResponseStore = request.app[STORE_KEY]
     conversation_id = request.match_info["conversation_id"]
     caller = caller_of(request)
-    if not is_conversation_id(conversation_id):
-        await audit(request, DELETE_OPERATION, "conversation=invalid found=no")
-        return missing(request)
     # Taken as a turn takes it: a turn that runs is not deleted under, and no turn
     # starts in a conversation that is being deleted.
-    if not store.claim(conversation_id):
-        try:
-            mine = await busy_is_callers(store, conversation_id, caller)
-        except OSError as exc:
-            logger.warning("Crew API conversation was not read: %s", type(exc).__name__)
-            return unavailable(request)
-        if not mine:
-            await audit(request, DELETE_OPERATION, f"conversation={conversation_id} found=no")
-            return missing(request)
-        return contract_error(
-            409,
-            "response_in_progress",
-            "the conversation has a turn running",
-            request_id_for(request),
-        )
+    taken = await _taken(request, store, DELETE_OPERATION)
+    if taken is not None:
+        return taken
     try:
+        try:
+            record = await asyncio.to_thread(store.load, conversation_id, caller)
+        except OSError:
+            await audit(request, DELETE_OPERATION, "status=503", "instance_unavailable")
+            return unavailable(request)
+        # The chat is closed first, so the owner's History keeps its transcript.
+        closing = None if record is None else await _close_chat(request, record, DELETE_OPERATION)
+        if closing is not None:
+            return closing
         deleted = await asyncio.to_thread(store.delete, conversation_id, caller, responses)
     except OSError as exc:
         logger.warning("Crew API conversation was not deleted: %s", type(exc).__name__)
+        await audit(request, DELETE_OPERATION, "status=503", "instance_unavailable")
         return unavailable(request)
     finally:
         store.release(conversation_id)
@@ -822,6 +1015,12 @@ api_conversation_delete = owner_route(_delete, DELETE_OPERATION, app_route=("DEL
 #: POST /v1/conversations. An app credential is judged by its route's row, every other
 #: caller by the owner gate and then by the machine-owner check in the handler.
 api_conversation_create = owner_route(_create, CREATE_OPERATION, app_route=("POST", CREATE_PATH))
+
+#: POST /v1/conversations/{conversation_id}/archive. An app credential only, judged by
+#: its route's row: only an app's grant opens a chat (``crew_api_chat_conversations``).
+api_conversation_archive = owner_route(
+    _archive, ARCHIVE_OPERATION, app_route=("POST", ARCHIVE_PATH)
+)
 
 #: GET /v1/conversations/{conversation_id}. The same checks.
 api_conversation_read = owner_route(_read, READ_OPERATION, app_route=("GET", READ_PATH))

@@ -19,14 +19,15 @@ Public tier: ``/v1/models``, ``/v1/responses``, ``/v1/responses/{response_id}``,
 ``/v1/responses/{response_id}/input_items``,
 ``/v1/responses/{response_id}/cancel``, ``/v1/conversations``,
 ``/v1/conversations/{conversation_id}``,
-``/v1/conversations/{conversation_id}/items``, ``/v1/crew/events``,
+``/v1/conversations/{conversation_id}/items``,
+``/v1/conversations/{conversation_id}/archive``, ``/v1/crew/events``,
 ``/v1/crew/approvals``, ``/v1/crew/approvals/{approval_id}``,
 ``/v1/crew/capabilities`` and
 ``/v1/crew/info``, each served by its own handler behind the same ``owner_route``
 gate. ``/v1/models`` also serves a verified app
 credential with an empty list until a grant carries a Bot range or a route lets
 an app run an agent. The owner gets the full catalog; the four ``/v1/responses``
-routes, the six ``/v1/conversations`` routes, the event stream and the two read-only
+routes, the seven ``/v1/conversations`` routes, the event stream and the two read-only
 approval routes serve the owner alone. ``/v1/crew/capabilities`` and ``/v1/crew/info`` serve
 the machine owner and a verified app credential; the app's ``agents`` come from its
 grant alone.
@@ -246,6 +247,10 @@ def register(app: web.Application) -> None:
     )
     app.router.add_get("/v1/conversations", api_conversation_list)
     app.router.add_get("/v1/conversations/{conversation_id}/items", api_conversation_items)
+    app.router.add_post(
+        "/v1/conversations/{conversation_id}/archive",
+        crew_api_conversations.api_conversation_archive,
+    )
     # The conversation store holds the streams; a request waiting on one ends at shutdown.
     app.router.add_get("/v1/crew/events", api_events)
     app.on_startup.append(open_chat_turn_streams)

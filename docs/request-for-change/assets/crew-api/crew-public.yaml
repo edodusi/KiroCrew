@@ -807,7 +807,25 @@ paths:
         carries no Retry-After, and nothing is written. A turn run in one of them or a delete makes room; waiting
         does not, so it is not 429, which SDKs retry by themselves. Requests made at the same moment can each
         take the last place. A turn that starts a conversation is not refused by this limit, and the machine
-        owner has no such limit.'
+        owner has no such limit.
+        Chat conversation amendments, 2026-12-15, proposed: (1) An app credential whose grant holds chats:write
+        may send crew.chat (title, folder, tags) while the installed_app_crew_api feature preview is on. The
+        conversation is then also one chat in the owner''s dashboard, listed in the sidebar from the moment it
+        is made and marked with the app''s name. With the preview off, crew.chat is ignored as any unknown key
+        is, and the answer carries no crew.chat. Without chats:write it is 403 insufficient_scope; from the
+        machine owner it is 400 invalid_request. (2) Each turn of such a conversation runs in that chat, one at
+        a time. A turn while one runs, the owner''s own included, is 409 response_in_progress; nothing is
+        queued. A turn that names another Bot than the chat''s last turn is 409 chat_bot_fixed, and one after
+        the owner closed the chat is 409 chat_closed. (3) POST /v1/conversations/{conversation_id}/archive
+        closes the chat and keeps the conversation; DELETE closes the chat before it removes the records, and
+        the owner''s History keeps the chat either way. (4) The folder is the one this grant made under that
+        name, made when there is none; the owner''s own folders are never used. A tag must be in the owner''s
+        tag list and allowed to an app by the owner''s tag rules, or the request is 400 invalid_request.
+        (5) The chat belongs to the grant: every tool call in it waits for the owner, whoever typed the
+        message, and the app reads everything said in it, what the owner types included. (6) Opening a chat
+        counts against the grant''s budget for new sessions, and past it is 429 rate_limited.
+        This amends amendment (2), 2026-11-26: "it is not shown in the dashboard" reads "it is not shown in
+        the dashboard unless an app created it with crew.chat".'
       requestBody:
         required: true
         content:
@@ -1111,6 +1129,80 @@ paths:
         in it. Afterwards the conversation, each of those responses and their input items read 404 not_found,
         and a turn that names the conversation or one of those responses is 404 not_found. (2) A turn asked
         for in the conversation while the delete is in progress is 409 response_in_progress.'
+  /v1/conversations/{conversation_id}/archive:
+    post:
+      operationId: post_v1_conversations_conversation_id_archive
+      summary: Close the chat of a conversation this grant opened with crew.chat
+      tags:
+      - conversations
+      security:
+      - delegatedCredential:
+        - chats:write
+      - firstPartySession: []
+      parameters:
+      - $ref: ./components.yaml#/components/parameters/CrewApiVersion
+      - $ref: ./components.yaml#/components/parameters/RequestId
+      - name: conversation_id
+        in: path
+        required: true
+        description: conv_ id
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success. The conversation, with crew.chat.state archived.
+          headers:
+            X-Request-Id:
+              $ref: ./components.yaml#/components/headers/X-Request-Id
+            Crew-API-Version:
+              $ref: ./components.yaml#/components/headers/Crew-API-Version
+          content:
+            application/json:
+              schema:
+                $ref: ./components.yaml#/components/schemas/Conversation
+              example:
+                id: conv_01JBX8
+                object: conversation
+                created_at: 1764158400
+                metadata: {}
+                crew:
+                  title: null
+                  status: idle
+                  chat:
+                    title: Fix issue 123
+                    folder: Issue bot
+                    tags: []
+                    state: archived
+        '401':
+          $ref: ./components.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./components.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./components.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./components.yaml#/components/responses/Conflict
+        '500':
+          $ref: ./components.yaml#/components/responses/InternalError
+        '503':
+          $ref: ./components.yaml#/components/responses/InstanceUnavailable
+      x-crew-tier: public
+      x-crew-scope: chats:write
+      x-crew-phase: 1a
+      x-crew-status: available
+      x-crew-available-to:
+      - owner
+      - app
+      x-crew-reuses:
+      - src/kiro_crew/dashboard/chat_api/slot_lifecycle.py:482 (close_slot)
+      x-crew-coverage: done
+      x-crew-stability: preview
+      description: 'Proposed amendment, 2026-12-15 (chat conversations, (3)): closes the chat of a conversation
+        this grant created with crew.chat, as the close button of its tab does. The owner''s History keeps
+        the chat. The conversation stays readable with crew.chat.state archived, and a later turn in it is
+        409 chat_archived. 409 response_in_progress while a turn runs in the chat, the owner''s own included;
+        the chat is then left open. A conversation without crew.chat, and one of another grant, is 404
+        not_found. The machine owner is served too, and finds no chat here: only an app opens one with
+        crew.chat, and the owner closes chats in the dashboard.'
   /v1/conversations/{conversation_id}/items:
     get:
       operationId: get_v1_conversations_conversation_id_items
@@ -4855,6 +4947,9 @@ x-crew-scopes:
     chats and channel chats are never listed (unchecked by default)
   artifacts:read: Read this grant's artifacts and comments
   artifacts:write: Write this grant's artifacts and comments
+  chats:write: 'Open chats in the user''s sidebar with crew.chat, file them in this grant''s own folders, give them
+    the user''s tags and archive them. The app reads everything said in those chats, what the user types included;
+    every tool call in them waits for the user (proposed amendment, 2026-12-15)'
   notifications:send: Notify the user (dashboard bell only; 10 per hour per grant by default)
   schedules:manage: This grant's schedules (unchecked by default)
   workflows:run: Start saved workflows the user marked "allow third parties" (unchecked by default)

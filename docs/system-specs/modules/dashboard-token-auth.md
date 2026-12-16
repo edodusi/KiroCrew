@@ -752,10 +752,11 @@ On a Crew API path (every `/v1/` path except the frozen `POST /v1/chat/completio
      credential is judged again
      (`app_credential_refusal_now`) while its stream or its wait is open (a
      revoke also removes the grant's instance stream, which wakes them), and
-     the six conversation routes (`crew_api_conversations`,
+     the seven conversation routes (`crew_api_conversations`,
      `crew_api_conversation_lists`), which create, update and delete a
-     conversation of its own grant for a credential that holds `responses:write`
-     and list and read one for a credential that holds `conversations:read`, any
+     conversation of its own grant for a credential that holds `responses:write`,
+     list and read one for a credential that holds `conversations:read`, and
+     archive the chat of one for a credential that holds `chats:write`, any
      other conversation being `404 not_found`. This is the one
      point where token auth lets an app credential through: it publishes the actor
      and calls the handler, and runs none of the later steps, which judge a session

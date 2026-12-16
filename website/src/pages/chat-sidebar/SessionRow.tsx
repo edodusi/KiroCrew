@@ -71,6 +71,7 @@ import { SessionCreatorByline } from './SessionCreatorByline'
 import { CODE_CHANNEL_AGENT_FIT } from '../../components/CodeChannelBadge'
 import { CodeChannelCrewLine, CodeChannelRowMarks } from './CodeChannelCrewRow'
 import { CrewRootSummaryLine } from './CrewRootSummaryLine'
+import CrewChatAppChip from '../../components/CrewChatAppChip'
 import { COMPACT_WIDE_ACTION_CLS, CompactCrewMarks, CompactMarkView, CompactSessionStateMarks, CompactTitleRow, compactAttentionMark } from './compactTitleMarks'
 import { ExecutorCrewChip } from './ExecutorCrewChip'
 
@@ -1874,6 +1875,9 @@ export const SessionRow = memo(function SessionRow({ view, actions }: SessionRow
                   {titleGenerating && (
                     <Loader size={ROW_ICON_PX} className="lucide-inline mr-1 shrink-0 text-accent animate-spin" role="img" aria-label={i18nT('pages.chatPage.regenerating_title')} data-testid="row-title-generating" />
                   )}
+                  {/* Which app opened the chat: on the title line, which truncates,
+                      so the agent line keeps its time. */}
+                  {s.crew_chat_app && <span className="mr-1 inline-flex align-text-bottom"><CrewChatAppChip app={s.crew_chat_app} /></span>}
                   <bdi dir="auto">{shownTitle}</bdi>
                 </>
               )}

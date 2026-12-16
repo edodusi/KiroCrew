@@ -39,6 +39,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any, Final
 
 from aiohttp import web
@@ -49,12 +50,21 @@ from kiro_crew.dashboard.chat_handlers import (
     stop_slot_turn,
 )
 from kiro_crew.dashboard.crew_api_app_turn import grant_of
-from kiro_crew.dashboard.crew_api_approvals import stop_turn_refusing_its_approvals
+from kiro_crew.dashboard.crew_api_approvals import (
+    _file_step,
+    gateway_approval_index,
+    stop_turn_refusing_its_approvals,
+)
 from kiro_crew.dashboard.crew_api_auth import OWNER_ONLY_PUBLIC_ROUTES
 from kiro_crew.dashboard.crew_api_conversations import caller_of, refused
 from kiro_crew.dashboard.crew_api_owner import owner_route
 from kiro_crew.dashboard.crew_api_response_reads import _find, _missing, _unreadable, _Unreadable
-from kiro_crew.dashboard.crew_api_response_records import STORE_KEY, ResponseStore, belongs_to
+from kiro_crew.dashboard.crew_api_response_records import (
+    STORE_KEY,
+    ResponseStore,
+    belongs_to,
+    entry_task,
+)
 from kiro_crew.dashboard.turn_dispatch import native_cancel_ack_timeout_secs
 
 logger = logging.getLogger(__name__)
@@ -81,14 +91,11 @@ async def _cancel(request: web.Request) -> web.Response:
     if running is not None and belongs_to(running, caller.grant):
         state = request.app["state"]
         slot = running["slot"]
-        stream = running["stream"]
-        await stop_turn_refusing_its_approvals(
+        await _stop_entry(
             state,
             request,
-            slot.key,
+            running,
             functools.partial(stop_slot_turn, state, slot, source="crew_api", escalate=False),
-            # The turn's conversation stream is told of each prompt in that same step.
-            refused=stream.ended_by_cancel if stream is not None else None,
         )
         # ``wait`` leaves the turn's own future alone when the time is up or this
         # request is cancelled.
@@ -100,6 +107,43 @@ async def _cancel(request: web.Request) -> web.Response:
     if built is None:
         return _missing(request)
     return web.json_response(built)
+
+
+async def _stop_entry(
+    state: Any,
+    request: web.Request | None,
+    entry: dict[str, Any],
+    stop: Callable[[], Awaitable[Any]],
+) -> None:
+    """Stop only the entry's turn, never a successor in its shared chat slot.
+
+    A turn in a chat's session is stopped while it holds that session (``entry_task``),
+    through its own recoveries; a later turn there, the owner's included, is left alone.
+    """
+    if "turn" in entry:
+        task = entry_task(entry)
+        if task is None or task.done():
+            return
+        # The first approval-index read can yield. Load before checking identity;
+        # the stop helper's cached load then cannot hand the slot to another turn.
+        loaded = await _file_step(gateway_approval_index(state).load, "read")
+        task = entry_task(entry)
+        if task is None or task.done():
+            return
+        if not loaded:
+            # Match the approval helper's unreadable-record path: only send Stop.
+            await stop()
+            return
+    # A request's own session and a wake's run no other turn: stopped whatever task
+    # holds them, a recovery's included.
+    stream = entry["stream"]
+    await stop_turn_refusing_its_approvals(
+        state,
+        request,
+        entry["slot"].key,
+        stop,
+        refused=stream.ended_by_cancel if stream is not None else None,
+    )
 
 
 async def _stop_grant_turn(state: Any, slot: Any) -> dict[str, Any]:
@@ -155,14 +199,9 @@ async def _stop_turns_of_grant(
     running = [entry for entry in pool if belongs_to(entry, grant_id)]
     for entry in running:
         slot = entry["slot"]
-        stream = entry["stream"]
         try:
-            await stop_turn_refusing_its_approvals(
-                state,
-                request,
-                slot.key,
-                functools.partial(_stop_grant_turn, state, slot),
-                refused=stream.ended_by_cancel if stream is not None else None,
+            await _stop_entry(
+                state, request, entry, functools.partial(_stop_grant_turn, state, slot)
             )
         except Exception:  # noqa: BLE001 - one turn's failed stop must not skip the others
             logger.warning("could not stop a turn of a revoked local grant", exc_info=True)

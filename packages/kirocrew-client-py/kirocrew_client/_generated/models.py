@@ -220,17 +220,40 @@ class Author(BaseModel):
     name: str | None = None
 
 
-class Crew(BaseModel):
-    latest_seq: int | None = None
+class ConversationChat(BaseModel):
     """
-    This conversation stream's latest seq (for resync).
+    Only on a conversation an app created with crew.chat: the chat in the owner's dashboard (proposed amendment, 2026-12-15). title, folder and tags are what the app asked for. state is open while the chat is in the sidebar, archived after the app archived it, and closed after the owner closed it.
     """
-    model: str | None = None
-    status: str | None = None
+
+    folder: str | None
+    state: str
     """
-    Known values: idle, running, needs_approval. Open set: a later server may send others.
+    Known values: open, archived, closed. Open set: a later server may send others.
     """
-    title: str | None = None
+    tags: list[str]
+    title: str
+
+
+class ConversationChatRequest(BaseModel):
+    """
+    Opens the conversation as a chat in the owner's sidebar (proposed amendment, 2026-12-15). Needs chats:write and the installed_app_crew_api feature preview; with the preview off it is ignored.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    folder: Annotated[str | None, Field(max_length=100)] = None
+    """
+    A folder name, not a path: no slash, no backslash, no leading dot, no control character. The folder this grant made under that name, made when there is none.
+    """
+    tags: list[str] | None = None
+    """
+    Names of tags in the owner's tag list.
+    """
+    title: Annotated[str | None, Field(max_length=80)] = None
+    """
+    Trimmed. Left out, the chat is named as any new chat is.
+    """
 
 
 class CreateArtifactRequest(BaseModel):
@@ -254,6 +277,10 @@ class CreateCommentRequest(BaseModel):
     Reply to a comment.
     """
     text: Annotated[str, Field(max_length=10000)]
+
+
+class Crew1(BaseModel):
+    chat: ConversationChatRequest | None = None
 
 
 class CreateEntryGrantRequest(BaseModel):
@@ -669,7 +696,7 @@ class Metadata(
     """
 
 
-class Crew1(BaseModel):
+class Crew2(BaseModel):
     description: str | None = None
     kind: str | None = None
     """
@@ -945,7 +972,7 @@ class Conversation1(BaseModel):
     id: Annotated[str | None, Field(pattern="^conv_")] = None
 
 
-class Crew2(BaseModel):
+class Crew3(BaseModel):
     """
     Fields added by Crew.
     """
@@ -1292,6 +1319,20 @@ class CommentList(BaseModel):
     object: Literal["list"]
 
 
+class Crew(BaseModel):
+    chat: ConversationChat | None = None
+    latest_seq: int | None = None
+    """
+    This conversation stream's latest seq (for resync).
+    """
+    model: str | None = None
+    status: str | None = None
+    """
+    Known values: idle, running, needs_approval. Open set: a later server may send others.
+    """
+    title: str | None = None
+
+
 class Conversation(BaseModel):
     created_at: int
     """
@@ -1316,6 +1357,7 @@ class ConversationList(BaseModel):
 
 
 class CreateConversationRequest(BaseModel):
+    crew: Crew1 | None = None
     items: Annotated[list[Any] | None, Field(max_length=0)] = None
     """
     Initial items are not accepted (they would put a conversation that never happened into history).
@@ -1362,6 +1404,10 @@ class Error1(BaseModel):
                 "concurrency_limit",
                 "quota_exhausted",
                 "grant_paused",
+                "chat_archived",
+                "chat_closed",
+                "chat_bot_fixed",
+                "folder_limit_reached",
                 "notification_limited",
                 "tools_removed",
                 "tools_revoked_by_app",
@@ -1584,7 +1630,7 @@ class GrantRequest(BaseModel):
     """
     scope_notices: dict[str, str] | None = None
     """
-    What a requested scope means, in words for the owner, keyed by scope. Holds bots:chat, chats:list and knowledge:read when the request asks for them and is empty otherwise. The bots:chat text says that every tool call of the Bot waits for the owner's answer, that the Bot replies and does not act when nobody answers, and what each memory setting does (amendment, accepted by a maintainer on 2026-12-03). The chats:list text says the app sees each chat's title, agent or Bot, parent chat, times, who wrote last and whether it waits, that a title can repeat a path, a name or an identifier, that titles can be hidden, and that nothing else written in a chat is shown (amendment, 2026-12-06, proposed). The knowledge:read text says the app reads the title and a short excerpt of each match and changes nothing, that each search also queries every remote source in the library, such as an Amazon Bedrock knowledge base, and that those queries can be billed to the cloud account the source uses, and that how often an app searches is not limited yet (amendment, 2026-12-14, proposed).
+    What a requested scope means, in words for the owner, keyed by scope. Holds bots:chat, chats:list, knowledge:read and chats:write when the request asks for them and is empty otherwise. The bots:chat text says that every tool call of the Bot waits for the owner's answer, that the Bot replies and does not act when nobody answers, and what each memory setting does (amendment, accepted by a maintainer on 2026-12-03). The chats:list text says the app sees each chat's title, agent or Bot, parent chat, times, who wrote last and whether it waits, that a title can repeat a path, a name or an identifier, that titles can be hidden, and that nothing else written in a chat is shown (amendment, 2026-12-06, proposed). The knowledge:read text says the app reads the title and a short excerpt of each match and changes nothing, that each search also queries every remote source in the library, such as an Amazon Bedrock knowledge base, and that those queries can be billed to the cloud account the source uses, and that how often an app searches is not limited yet (amendment, 2026-12-14, proposed). The chats:write text says the app opens, files, tags and closes chats in the sidebar that show its name, that it reads everything said in them, what the owner types included, and that every tool call in them still waits for the owner (amendment, 2026-12-15, proposed).
     """
     status: str
     """
@@ -1675,7 +1721,7 @@ class Model(BaseModel):
     """
     Unix seconds.
     """
-    crew: Crew1 | None = None
+    crew: Crew2 | None = None
     id: str
     object: Literal["model"]
     owned_by: str
@@ -1783,7 +1829,7 @@ class Response(BaseModel):
     """
     Unix seconds.
     """
-    crew: Crew2 | None = None
+    crew: Crew3 | None = None
     """
     Fields added by Crew.
     """

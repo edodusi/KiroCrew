@@ -227,6 +227,7 @@ def test_the_routes_that_serve_an_app_credential() -> None:
         ("POST", "/v1/conversations/{conversation_id}"),
         ("DELETE", "/v1/conversations/{conversation_id}"),
         ("GET", "/v1/conversations/{conversation_id}/items"),
+        ("POST", "/v1/conversations/{conversation_id}/archive"),
         ("GET", "/v1/crew/approvals"),
         ("GET", "/v1/crew/approvals/{approval_id}"),
         ("GET", "/v1/crew/grant"),
