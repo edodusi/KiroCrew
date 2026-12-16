@@ -25,6 +25,14 @@ seams the turn already passes once each:
 * :func:`close_turn` right after the turn's end frame (``queue_cycle``,
   ``announce_turn_end``), with its result.
 
+A cron-born tab's turns run elsewhere: the scheduler runs the job on the tab's
+``cron:<id>`` session, outside the slot (``_ChatSlot.linked_turn_running``). That run
+opens the tab's record itself (:func:`open_run`, from ``cron_turn._cron_run_single``
+just before its stream), feeds it the text it streams, redacted as the wire is, cut
+at each tool call and each continue after a transient error, and dropped where a
+refusal hop withdraws it (``cron_dispatch._cron_stream_with_posttoken_resume``), and
+closes it once its result is in the tab, by how the run ended.
+
 The window rows and the slot's delivery queue (``_pending``) are never read: chunk
 rows leave the window when their segment ends, and the queue belongs to the one
 reader that drains it. Each seam call only appends to the record and never raises
@@ -49,10 +57,6 @@ Which chats: exactly the ids ``GET /v1/crew/chats`` lists to the machine owner n
 An unknown id and one the list leaves out are the same ``404 not_found``. No turn
 running is ``404 turn_not_running``; a ``response_id`` that is not the running turn's
 (it ended, or a regenerate reran the turn under a new id) is ``410 response_ended``.
-
-Known limit: a tab whose turns the scheduler runs on its ``cron:<id>`` session opens
-no turn in the slot, so its stream answers ``404 turn_not_running`` while the chat
-list may say ``running``.
 """
 
 from __future__ import annotations
@@ -160,6 +164,33 @@ def open_turn(state: Any, slot: Any, turn: int) -> None:
         )
     except Exception as exc:  # noqa: BLE001 - the turn never fails for it
         logger.warning("Crew API chat stream record not opened: %s", type(exc).__name__)
+
+
+def open_run(state: Any, session_key: str) -> tuple[str, int] | None:
+    """Open the record of the scheduler's run on *session_key* in the tab bound to it.
+
+    Returns the record's slot key and turn, which the run feeds and closes it by, or
+    ``None`` when no tab is bound to *session_key* or the tab runs a turn of its own.
+    The run is numbered as the tab's next turn would be, its prompt counted. Never
+    raises.
+    """
+    try:
+        from kiro_crew.dashboard.state import durable_row_count
+        from kiro_crew.session_surface import cron_tab_name
+
+        if state is None:
+            return None
+        slot = state.get_slot(cron_tab_name(session_key))
+        if slot is None or slot.linked_session_key != session_key or slot.running:
+            return None
+        turn = int(getattr(slot, "_disk_older_durable_count", 0) or 0)
+        turn += durable_row_count(slot.messages) + 1
+        open_turn(state, slot, turn)
+        record = running(state, slot.key)
+        return (slot.key, turn) if record is not None and record.turn == turn else None
+    except Exception as exc:  # noqa: BLE001 - the run never fails for it
+        logger.warning("Crew API chat stream run not opened: %s", type(exc).__name__)
+        return None
 
 
 def _add(state: Any, key: str, kind: str, text: str = "") -> None:

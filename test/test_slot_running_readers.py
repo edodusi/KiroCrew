@@ -158,6 +158,9 @@ def test_running_and_turn_running_slot_readers_are_enumerated() -> None:
                 # A chat's items answer 409 while a send has reserved the chat too:
                 # its prompt may already be a row.
                 ("crew_api_chat_items.py", "_busy"),
+                # A cron run opens no stream record in a tab running a turn of its
+                # own, reserved included.
+                ("crew_api_chat_stream.py", "open_run"),
                 ("chat_folders.py", "api_chat_slot_mode"),
                 ("chat_api/slot_guards.py", "_switch_target_busy"),
                 ("chat_turn/session_reset.py", "_arm_pending_reset_retry"),
