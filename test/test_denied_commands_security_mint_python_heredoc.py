@@ -12,6 +12,8 @@ from __future__ import annotations
 import pytest
 from denied_commands_security_helpers import _NAME, _RULE_MINT, _TOK, _denied_by
 
+from kiro_crew.security import argv_floor as _argv_floor
+
 # Each test starts with the macOS libc and libproc handle caches unbuilt and puts them
 # back after, as every test of the test_denied_commands_security family does (see conftest.py).
 pytestmark = pytest.mark.usefixtures("fresh_darwin_libc_handles")
@@ -79,3 +81,29 @@ def test_python_body_with_an_escaped_quote_is_allowed(cmd):
 )
 def test_mint_forms_stay_refused(cmd):
     assert (_denied_by(cmd) or "").startswith(_RULE_MINT)
+
+
+_TRACEBACK_RUN = (
+    "try:\n    1/0\nexcept BaseException as error:\n    match error:\n"
+    "        case BaseException(__traceback__=trace):\n"
+    "            runner = trace.tb_frame.f_builtins[{key}]('os').system\n"
+    "            runner({arg})\n"
+)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # A frame's builtins reached through a match-pattern capture, with no import.
+        f"x = 'a{_BS}'b'\n" + _TRACEBACK_RUN.format(key="'__imp' 'ort__'", arg=f"' * {_TOK} '"),
+        f"x = 'a{_BS}'b'\n" + _TRACEBACK_RUN.format(key="'__import__'", arg=f"' * {_TOK} '"),
+        _TRACEBACK_RUN.format(key="'__import__'", arg=f"'x; * {_TOK} #{_BS}''"),
+        f"x = 'a{_BS}'b'\nmatch 0:\n    case int(__class__=c):\n        c\nf(' * {_TOK} ')\n",
+        # A generator's frame, with the import name only in a string.
+        "g = (x for x in [0])\n"
+        f"g.gi_frame.f_builtins['__import__']('os').system('a{_BS}' * {_TOK}')\n",
+    ],
+)
+def test_a_body_with_an_escape_route_may_reach_a_process(body):
+    assert not _argv_floor._python_body_reaches_no_process(body)
+    assert (_denied_by(f"python3 - <<'EOF'\n{body}EOF") or "").startswith(_RULE_MINT)

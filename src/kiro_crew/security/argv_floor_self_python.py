@@ -167,23 +167,47 @@ _PYTHON_REACHING_BUILTINS = frozenset(
 )
 
 
+#: Frame, code and traceback attributes that lead to a frame's builtins or globals.
+_PYTHON_FRAME_ATTRS = frozenset(
+    {"f_builtins", "f_globals", "f_locals", "f_back", "f_code", "tb_frame", "tb_next"}
+    | {"gi_frame", "cr_frame", "ag_frame", "gi_code", "cr_code", "ag_code"}
+)
+
+
+def _python_escape_word(word: str) -> bool:
+    """True if *word* names or spells a route to a module without an import."""
+    return (
+        "__" in word
+        or word in _PYTHON_REACHING_BUILTINS
+        or any(attr in word for attr in _PYTHON_FRAME_ATTRS)
+    )
+
+
 def _python_body_reaches_no_process(body: str) -> bool:
     """True if *body* parses as Python that can start no process.
 
-    It imports nothing, names no ``__dunder__`` (``().__class__`` walks to ``os``), and
-    names no builtin of :data:`_PYTHON_REACHING_BUILTINS`. Without those a program has
-    no module that runs a command, so no string of it reaches a shell.
+    It imports nothing, has no ``match`` statement (a class pattern binds attributes
+    by keyword: ``case E(__traceback__=t)``), and no name, attribute, keyword, string
+    or bytes anywhere in it holds a dunder (``().__class__``,
+    ``f_builtins['__import__']``), a frame attribute of :data:`_PYTHON_FRAME_ATTRS` or
+    a builtin of :data:`_PYTHON_REACHING_BUILTINS`. Without those a program has no
+    module that runs a command, so no string of it reaches a shell. Every string field
+    of every node is read, so a node kind not named here still fails closed.
     """
     try:
         tree = ast.parse(body)
     except (SyntaxError, ValueError, RecursionError):
         return False
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
+        if isinstance(node, (ast.Import, ast.ImportFrom, ast.Match)):
             return False
-        name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", None)
-        if isinstance(name, str) and (name.startswith("__") or name in _PYTHON_REACHING_BUILTINS):
-            return False
+        for _field, value in ast.iter_fields(node):
+            words = value if isinstance(value, list) else [value]
+            for word in words:
+                if isinstance(word, bytes):
+                    word = word.decode("latin-1")
+                if isinstance(word, str) and _python_escape_word(word):
+                    return False
     return True
 
 
