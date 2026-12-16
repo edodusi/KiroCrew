@@ -184,6 +184,7 @@ def _register_mcp_routes(app: web.Application) -> None:
     app.router.add_post("/api/lessons", handlers.api_lessons_create)
     app.router.add_delete("/api/lessons", handlers.api_lessons_delete)
     app.router.add_patch("/api/lessons", handlers.api_lessons_update)
+    app.router.add_put("/api/lessons/trigger", handlers.api_lessons_trigger)
     # MCP resource subscriptions (rfc-mcp-resource-subscriptions §4.9.3): feature-
     # flagged, so the handlers module loads on first request, never at boot.
     app.router.add_get(
@@ -235,6 +236,10 @@ def _register_mcp_routes(app: web.Application) -> None:
     # The ``aws_access`` tool's gateway leg: strict internal, the caller's attested
     # session only. It answers only against an approval the permission gate recorded.
     app.router.add_post("/api/aws-access", _deferred("aws_access", "api_aws_access"))
+    # The ``permissions`` tool's gateway leg: strict internal, the caller's attested
+    # session only. It answers a card request only for a turn the owner's own Slack
+    # message opened; the owner's press on the card is what stores anything.
+    app.router.add_post("/api/slack/permissions", _deferred("permissions", "api_slack_permissions"))
     # The ``pinned_memory`` tool's gateway leg: strict internal, the caller's
     # attested session only.
     app.router.add_post("/api/pinned-memory", _deferred("pinned_memory", "api_pinned_memory"))
@@ -259,6 +264,12 @@ def _register_mcp_routes(app: web.Application) -> None:
     app.router.add_post(
         "/api/crew-board/action",
         _deferred("work_ledger_board", "api_work_ledger_board_action"),
+    )
+    # The conductor chat's worker guidance chip (``conductor_worker_guidance``
+    # preview). Cookie-authed and owner-only like the board, for the same reason.
+    app.router.add_get(
+        "/api/crew-board/guidance",
+        _deferred("worker_guidance_chip", "api_worker_guidance_get"),
     )
     # The write half of the agent panel surface -- MCP-only, like the ledger
     # above. The READ, "/api/members/{slug}/panel", is registered here too and
@@ -559,6 +570,8 @@ def _register_mcp_routes(app: web.Application) -> None:
     # internal-secret callers (request["internal_auth"]) — machines request,
     # humans grant. See the handler docstring.
     app.router.add_put("/api/crons/{job_id}/secrets", handlers.api_cron_secret_grant)
+    # Owner-only, refused to internal-secret callers and apps in the handler, as above.
+    app.router.add_put("/api/crons/{job_id}/deny-rules", handlers.api_cron_deny_rules)
     app.router.add_post("/api/crons/{job_id}/enable", handlers.api_cron_enable)
     app.router.add_post("/api/crons/{job_id}/run", handlers.api_cron_run)
     app.router.add_post("/api/crons/{job_id}/cancel", handlers.api_cron_cancel)

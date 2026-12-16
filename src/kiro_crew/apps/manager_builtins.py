@@ -35,6 +35,7 @@ from kiro_crew.apps.manager_records import (
     _declared_grant_entries,
     _is_sidecar_entry,
     _now_iso,
+    _read_approved_grants,
     _read_installed,
     _update_in_progress,
     _write_approved_grants,
@@ -508,14 +509,59 @@ def _adoption_pin_names() -> frozenset[str]:
         return frozenset()
 
 
-def builtin_approved_grants(grants: dict[str, list[str]] | None) -> dict[str, list[str]]:
-    """The approved set a built-in stores at every start: everything its copy declares.
+def builtin_approved_grants(
+    grants: dict[str, list[str]] | None,
+    owner_approved: dict[str, list[str]] | None = None,
+    owner_held_api: frozenset[str] = frozenset(),
+) -> dict[str, list[str]]:
+    """The approved set a built-in stores at every start: everything its copy declares,
+    except a family only the owner approves (``OWNER_HELD_FAMILIES``), a ``hostData``
+    entry only the owner approves (``host_data_grants.OWNER_ONLY_ENTRIES``) and an ``api``
+    entry in *owner_held_api*.
 
     *grants* is ``point_grants.grant_source`` of the wheel copy. A record adopted once
     that copy is gone is carried from the same set of the copy its pin row froze
     (``builtin_adoption_baseline``), so both paths end with the same grants.
+
+    ``permissions.unattended`` lets the app's own agents run tasks no one watches, and
+    ``permissions.pods`` lets the app read a running pod's API and mint the owner's
+    sign-in to it, so a copy declaring either approves nothing of it: the family keeps
+    only the entries *owner_approved* (the record's stored set, which the owner's
+    approval on the app's page adds to) holds and the copy still declares. ``None``, or
+    a set without the entry, approves none, so a first record, an unreadable set and a
+    caller that passes no set all leave it held until the owner approves it.
+
+    A ``hostData`` entry only the owner approves follows the same rule inside its family:
+    the copy's other ``hostData`` entries are approved by shipping, and that one only
+    where *owner_approved* holds it and the copy still declares it. The tuple is read at
+    each call, so it has one owner. An ``api`` entry in *owner_held_api*, the entries the
+    copy's own ``host_grants`` row holds for its owner
+    (``builtin_host_grants.owner_held_api_entries``), follows it too.
     """
-    return _declared_grant_entries(grants)
+    # Deferred, as ``manager_records`` defers it: the ``manager`` facade imports this
+    # module on the MCP servers' listing path.
+    from kiro_crew.apps import host_data_grants  # noqa: PLC0415
+    from kiro_crew.apps.builtin_adoption_checks import OWNER_HELD_FAMILIES  # noqa: PLC0415
+
+    def owner_entries(family: str) -> set[str]:
+        # The string entries the stored set holds for *family*; any other shape holds none.
+        held = (owner_approved or {}).get(family)
+        return {e for e in held if isinstance(e, str)} if isinstance(held, list) else set()
+
+    approved = _declared_grant_entries(grants)
+    for held_family in OWNER_HELD_FAMILIES:
+        if held_family in approved:
+            owners = owner_entries(held_family)
+            approved[held_family] = [e for e in approved[held_family] if e in owners]
+    family = host_data_grants.GRANT_KEY
+    if family in approved:
+        only_owner = host_data_grants.OWNER_ONLY_ENTRIES
+        owners = owner_entries(family)
+        approved[family] = [e for e in approved[family] if e not in only_owner or e in owners]
+    if owner_held_api and "api" in approved:
+        owners = owner_entries("api")
+        approved["api"] = [e for e in approved["api"] if e not in owner_held_api or e in owners]
+    return approved
 
 
 def _app_declares_backend(app_data: dict[str, Any]) -> bool:
@@ -555,6 +601,9 @@ def register_builtin_apps() -> int:
        companion contributes its feature apps).  ADD-only: the hardcoded list
        and the package's own builtins still take precedence on name collision.
     """
+    # Function-local, so this facade owner gains no module name (``_facade_mirror``).
+    from kiro_crew.apps.builtin_host_grants import owner_held_api_entries  # noqa: PLC0415
+
     # Merge hardcoded list with auto-discovered builtins + edition-contributed
     # builtins (PlatformContext).  Standalone contributes nothing extra
     # (manifest_sources == []), so ``discovered`` is exactly the package's
@@ -770,8 +819,9 @@ def register_builtin_apps() -> int:
             # Adopted from its own repository, or uninstalled after that: no
             # directory, record, snapshot or secret. A pinned name on a host that
             # never had it is not released, so it registers here as today and adopts
-            # later. A user app shadowing the name is not released, and gets the
-            # stand-down warning below.
+            # later. A user app shadowing the name is released too, but it keeps its
+            # own record and directory, so it falls to the user-install stand-down
+            # below rather than this cleanup branch.
             logger.debug("Built-in %r is released to its repository; not registering", name)
             continue
         if existing is None and name in _adoption_pin_names() and _update_in_progress(name):
@@ -819,8 +869,17 @@ def register_builtin_apps() -> int:
             existing.migratedTo = _effective_migrated_to(app_data)
             # A built-in approves what it SHIPS, stored here at every start so the set
             # follows an upgrade: the app.json copy below is agent-writable and grants
-            # nothing it adds.
-            _write_approved_grants(name, builtin_approved_grants(grant_source(app_data)))
+            # nothing it adds. An unattended or pods grant, and a hostData or api entry
+            # only the owner approves, is carried from the stored set, the owner's own
+            # approval, never from the copy (``builtin_approved_grants``).
+            _write_approved_grants(
+                name,
+                builtin_approved_grants(
+                    grant_source(app_data),
+                    _read_approved_grants(name),
+                    owner_held_api_entries(name),
+                ),
+            )
             _write_installed(name, existing)
         else:
             # Use defaultEnabled from definition (defaults to True for backward compat)
@@ -861,8 +920,12 @@ def register_builtin_apps() -> int:
             )
             # A built-in approves what it ships (see the branch above). Stored with the
             # first record, so one registered after the one-time import is not left
-            # approving nothing.
-            _write_approved_grants(name, builtin_approved_grants(grant_source(app_data)))
+            # approving nothing. No owner has approved anything yet, so an unattended or
+            # pods grant, and a hostData or api entry only the owner approves, starts held.
+            _write_approved_grants(
+                name,
+                builtin_approved_grants(grant_source(app_data), None, owner_held_api_entries(name)),
+            )
             _write_installed(name, meta)
 
         # Persist manifest so dashboard can show full info

@@ -10,7 +10,7 @@ import { PREVIEW_FOLDER_CONDUCTOR } from '../utils/previewFlags'
 import { useStore } from 'react-redux'
 import { useAppDispatch, useAppSelector } from '../store'
 import type { RootState } from '../store'
-import { useConnected } from '../hooks/useConnected'
+import { useConnected, useGatewayConnecting } from '../hooks/useConnected'
 import { fetchHistory, deleteHistorySession, switchSlot, clearHistorySessions, requestFolderReveal } from '../store/chatSlice'
 import { SharedCrewReadNotices, useSharedCrewListView } from './chat-sidebar/CreatorFilter'
 import { useSidebarCreators } from './chat-sidebar/creators'
@@ -94,7 +94,7 @@ import { useFolderChatCreate, useSessionCreate } from './chat-sidebar/create'
 export { FOLDER_BODY_INSET_PX, FOLDER_BODY_CLS, BOARD_FOLDER_BODY_CLS, SIDEBAR_TEXT_CONTROL_CLS, STALE_TOGGLE_CLS } from './chat-sidebar/chrome'
 export { connectedChannelLinks } from './chat-sidebar/SessionRow'
 import type { ChatSidebarProps, SidebarScope } from './chat-sidebar/scope'
-import { createLaneRows } from './chat-sidebar/laneRows'
+import { createLaneRows, RowOrderPulse } from './chat-sidebar/laneRows'
 export { SIDEBAR_DISPLACEMENT_WINDOW } from './chat-sidebar/laneRows'
 import { createFolderBlocks } from './chat-sidebar/folderBlocks'
 import { createListLanes } from './chat-sidebar/listLanes'
@@ -339,6 +339,7 @@ function ChatSidebarBody({
   } = useSessionStatusFilters({ activeFilters, pausedFilters, enableFilter, localSlots, disableFilter })
   const creatingSlot = useAppSelector(s => s.chat.creatingSlot)
   const connected = useConnected()
+  const gatewayConnecting = useGatewayConnecting()
   // Shared Crew "Started by" filter: a client-side filter dimension like the
   // model one (`./chat-sidebar/creators`). The selection is remembered per Crew;
   // a personal Crew shows no section, chip or bylines.
@@ -1091,7 +1092,7 @@ function ChatSidebarBody({
     clearClosedSessionsWithConfirm, clearHiddenFilters, clearModelFilter, clearTagFilter, closeColumnPopover,
     closeRefused, collapseAllFolders, collapsedCrews, collapsedHistoryGroups, collapsedSpaces, collapsible, columnEditId,
     columnMatches, columnPopoverImeLatch, columnPopoverRef, columnsError, columnsFailed, columnsReady, commitRecentAmount, creatorFilter,
-    conductorExpanded, conductorMatching, conductorRows, conductorView, connected, createChatInFolder,
+    conductorExpanded, conductorMatching, conductorRows, conductorView, connected, gatewayConnecting, createChatInFolder,
     createAppSessionMutation, createChatMutation, createEphemeralChatMutation, createFolderMutation, createRemoteChatMutation,
     creatingSlot, crewEnable, cycleLane, defaultAgent, deleteColumnWithConfirm,
     deleteFolderWithConfirm, deleteHistorySessionWithConfirm, derivedHintCol, disarmHold, dismissSortError, dismissUnfiledAboveFoldersError, dispatch,
@@ -1203,8 +1204,8 @@ function ChatSidebarBody({
       {/* Clean Up dialog */}
       {/* The full list: the server names folders this list may not draw, such as an empty folder inside a hidden Bot home. */}
       {folderCleanupOpen && <FolderCleanupPanel folders={allFolders} onClose={() => setFolderCleanupOpen(false)} />}
-      {folderCloseAllRoot && <FolderCleanupPanel key={`close-all-${folderCloseAllRoot.id}`} folders={allFolders} root={folderCloseAllRoot} closeOnly slots={localSlots} onClose={() => setFolderCloseAllRoot(null)} />}
-      {folderCleanupRoot && <FolderCleanupPanel key={folderCleanupRoot.id} folders={allFolders} root={folderCleanupRoot} slots={localSlots} onClose={() => setFolderCleanupRoot(null)} />}
+      {folderCloseAllRoot && <FolderCleanupPanel key={`close-all-${folderCloseAllRoot.id}`} folders={allFolders} root={folderCloseAllRoot} closeOnly onClose={() => setFolderCloseAllRoot(null)} />}
+      {folderCleanupRoot && <FolderCleanupPanel key={folderCleanupRoot.id} folders={allFolders} root={folderCleanupRoot} onClose={() => setFolderCleanupRoot(null)} />}
       {cleanupOpen && renderSessionCleanupPanel(scope)}
 
       {/* Switch-all-to-model dialog — mirrors the Clean Up panel. Picking a
@@ -1258,6 +1259,8 @@ function ChatSidebarBody({
         ) : (
           board.renderBoardLane()
         )}
+        {/* After the lanes: it reads the order the rows above rendered in. */}
+        <RowOrderPulse pass={laneRows.orderPass} />
       </LayoutGroup>
       </ListDock>
 

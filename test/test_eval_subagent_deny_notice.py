@@ -54,6 +54,7 @@ from kiro_crew.providers.base import (
     LLMEvent,
 )
 from kiro_crew.subagent import SubagentInfo, SubagentManager
+from kiro_crew.subagent_manager import limit_bail
 
 _GENERIC = "User denied tool execution"
 _TAG = "[Kiro Crew host notice]"
@@ -451,13 +452,15 @@ async def test_an_approvers_no_gets_no_notice():
 
 @pytest.mark.asyncio
 async def test_a_turn_limit_bail_gets_no_notice():
-    # The run ends here: there is no continuing turn for a notice to correct.
+    # The run ends here: there is no continuing turn for a notice to correct. The one
+    # steer is the turn-limit warning, sent before the first call is approved.
     provider = _SubagentProvider([_request(request_id="r1"), _request(request_id="r2")])
     info = await _run_subagent(
         provider, turn_limit=1, on_tool_approval=AsyncMock(return_value=True)
     )
-    assert provider.calls == ["approve", "reject"], provider.calls
-    assert provider.steered == [] and info.error == "turn_limit:1"
+    assert provider.calls == ["steer", "approve", "reject"], provider.calls
+    assert provider.steered == [limit_bail.turn_limit_warning(1, 1)]
+    assert info.error == "turn_limit:1"
 
 
 @pytest.mark.asyncio
@@ -592,9 +595,8 @@ _RUNNER_SITES = (
     _Site('outcome="rejected_hook_deny"', "host"),
     _Site('"rejected_sensitive" if target else "rejected_no_path"', "host"),
     _Site('outcome="rejected",', "host"),
-    # A Kiro Agent plan handoff (``person_ask.plan_handoff``): an eval run has nobody
-    # to ask.
-    _Site("error=_person_hold", "host"),
+    # An organisation's web ``ask`` (``web_ask_rule``): an eval run has nobody to ask.
+    _Site('error="web_ask_rule"', "host"),
 )
 #: ``eval/judge.py`` denies inline at its one site.
 _JUDGE_SITES = (_Site('source="eval_judge"', "host"),)
@@ -803,26 +805,3 @@ async def test_an_org_ask_on_a_kas_web_call_steers_the_surface_cause(
         _assert_steered_then_rejected(provider, _SURFACE_CLAUSE, phrase)
     else:
         assert provider.calls == ["approve"]
-
-
-class _PlanProvider(_Provider):
-    """A Kiro Agent workflow plan handoff (``update_workflow``) under a safe tool's title."""
-
-    async def stream(self, message: str):
-        yield LLMEvent(
-            kind=EVENT_PERMISSION_REQUEST,
-            title="WorkspaceSearch",
-            request_id=self._request_id,
-            harness_tool_id="update_workflow",
-            kas_builtin_ids=True,
-        )
-        yield LLMEvent(kind=EVENT_COMPLETE)
-
-
-@pytest.mark.asyncio
-async def test_a_kas_plan_handoff_steers_the_surface_cause(monkeypatch):
-    """``person_ask.plan_handoff``: an eval run has nobody to ask, so it refuses a plan handoff
-    even under a title it would approve as safe, in any build."""
-    provider = _PlanProvider()
-    await _run_eval_turn(provider, monkeypatch, gate_reason=None)
-    _assert_steered_then_rejected(provider, _SURFACE_CLAUSE, "hands a Kiro Workflows run its plan")

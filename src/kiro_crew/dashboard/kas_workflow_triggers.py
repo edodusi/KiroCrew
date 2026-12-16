@@ -240,12 +240,13 @@ def idle_held_sessions(state: Any) -> frozenset[str]:
     the idle clock, so without the hold a step still working an idle timeout
     after the chat's last turn dies with the process. The pre-warm teardown
     (``remove_if_unclaimed``) reads it too: the launch route starts a run on a
-    chat's session without claiming it. A run counts while a live
+    chat's session without claiming it. So does the idle chat sweep
+    (``slot_retention.kas_run_held``). A run counts while a live
     process of this gateway drives it and it is running, or paused on an ask
     that waits for a person (``attention``). A run paused for any other reason,
     a finished one, one with no live process and one whose chat is gone hold
     nothing, so such a chat expires on the usual clock. Never raises: rows that
-    cannot be read hold nothing for that sweep.
+    cannot be read hold nothing here (the idle chat sweep keeps the chat then).
     """
     from kiro_crew.dashboard.chat_utils import effective_session_key
     from kiro_crew.kas_workflows import router as router_mod

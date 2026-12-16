@@ -135,9 +135,12 @@ New work goes to the owner of its responsibility:
 | `transcribe_aws` | the `transcribe` provider: its client-library availability, the profile credential resolver, the streaming transcription and the custom-vocabulary listing |
 | `transcribe_local` | the on-device providers: the `local` recogniser's WAV read, transcode and language, and the `apple` lane |
 
-The `local` recogniser's WAV read (`transcribe_local._pcm_from_wav`) folds a
-multichannel 16 kHz int16 file to mono in slices of `_WAV_SLICE_BYTES` (8 MiB) of
-raw int16. The frames per slice shrink as the channel count grows, so one slice's
+The `local` recogniser's WAV read (`transcribe_local._pcm_from_wav`) reads a 16 kHz
+int16 file of any channel count in slices of `_WAV_SLICE_BYTES` (8 MiB) of raw int16,
+folds a multichannel one to mono, and writes each slice into one float32 buffer of
+the result's length, no longer than the bytes from the data's start to the end of
+both the file and its RIFF chunk can fill. The frames per slice shrink as the
+channel count grows, so beyond the result one slice's
 memory stays bounded whatever the channel count. Tests patch that constant down to
 kilobytes to cross a slice boundary without holding tens of MiB on an xdist worker.
 
@@ -358,7 +361,17 @@ Every actual capture end, including a fatal server frame, fires the composer's
 once-only capture-stop protection before deferred socket-close transcript delivery.
 During an open IME composition, that protection waits for the composition to commit
 before it snapshots the composer and replays held words. Explicit cancel and unmount
-remain discard-only and do not fire it.
+remain discard-only and do not fire it, with one exception: a chat composer that
+unmounts while its stopped capture is still draining (the user opened another
+page after Stop) keeps the socket, whose microphone is already released, and its
+final transcript settles through `hooks/voiceTranscriptInbox.ts` like a batch one
+(`useStreamingStt`'s `keepDrainOnUnmount`, `useVoiceInput`'s `handOffStream`). A
+final that arrives after the user opened another chat in the same composer goes
+to the chat it was dictated in. Either way it replaces the live words that chat's
+draft already holds, at the offset the stream wrote them, while the draft is still
+exactly what the stream left; once anything changed it, it is appended and
+nothing is removed. A comment box passes no
+`handOffStream`, so its drain still ends with the box.
 
 Audio start-up has two failure messages, one per step. A rejected
 `audioWorklet.addModule` load of `/pcm-worklet.js` reports that dictation could
@@ -1578,6 +1591,23 @@ module's policy for a url that is a source constant or the operator's environmen
 override (the default model host answers with a redirect to its own download host),
 and a hop that leaves https is refused. The ffmpeg decoder fetch shares the same
 streamer (`stream_pinned_payload`) and so the same policy.
+
+A transfer's own cleanup removes its staging file, and a process that ends mid-transfer
+(killed, stopped past its budget, restarted) never runs it. So
+`models.remove_stale_staging` deletes a staging name only where it finds a regular file,
+named as `mkstemp` names one, six hours without a write (`_STALE_STAGING_SECS`), whose lock
+it can take. Each transfer holds its file's lock (`platform_compat.try_acquire_lock`),
+where it can take one, from just after its create until its close, and the age covers the
+two moments outside it, unless a suspend or a clock jump of six hours lands inside one. A
+filesystem that cannot lock keeps every file; over NFS on Linux a lock is the process's, so
+there a transfer in the sweeping process is kept by its age alone. A model download sweeps
+every catalog model's names before it stages, and so does a load that accepts a file on
+disk (catalog or custom): a retry soon after a cut-off transfer keeps the young file, and
+no download follows. The decoder's fetch sweeps its own name, and once it lands the retired
+pins' names and the wheels those releases staged; its accepted load sweeps all of them, as
+an install already on the current pin may never fetch again. A symlink or directory under a
+staging name is left alone, a name changed after the check may go in its place, and a
+removal unlinks only that name.
 
 A file already on disk is verified against the pin too, on every model LOAD. Not once
 per session, because `WhisperEngine.ensure_loaded` settles residency before asking the store. It is not memoised against size and mtime because

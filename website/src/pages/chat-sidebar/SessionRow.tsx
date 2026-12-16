@@ -11,6 +11,7 @@ import { useAppDispatch, useAppSelector, type RootState } from '../../store'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent } from '../../components/ui/dropdown-menu'
 import { ContextMenuStableTrigger, ContextMenuContent } from '../../components/ui/context-menu'
 import { offlineProps } from '../../utils/offline'
+import { useGatewayConnecting } from '../../hooks/useConnected'
 import { sessionRefBlockReason } from '../../utils/sessionRefs'
 import { OfflineReasonRow } from '../../components/OfflineMenuReason'
 import { crewOf } from '../../hooks/useInstanceSessions'
@@ -354,9 +355,10 @@ export const SessionRow = memo(function SessionRow({ view, actions }: SessionRow
   // peer row never reads slot-scoped LOCAL state under its raw key (the gateways do
   // not share a key namespace, and deterministic keys can be byte-identical).
   const localSlotKey = view.localKey
-  // memo() skips the provider repaint, so the row follows catalog loads and the keyboard layout itself.
+  // memo() skips the provider repaint, so the row follows catalog loads, the keyboard layout and the first socket itself.
   const langGen = useLanguageGeneration()
   useKeyboardLayout()
+  const gatewayConnecting = useGatewayConnecting()
   const dispatch = useAppDispatch()
   const ime = useImeGuard()
   const simplifiedToolNames = useSimplifiedToolNames()
@@ -1212,12 +1214,10 @@ export const SessionRow = memo(function SessionRow({ view, actions }: SessionRow
     // the TagPopover context). This row only supplies the one genuinely
     // surface-specific bit — Rename drives this component's inline row-edit state.
     //
-    // The menus are built once per change of what they read, not per render. A
-    // row re-renders every time its paint position moves (`orderStamp`, which
-    // drives the layout spring), so a pin or a new chat re-renders the ~45 rows
-    // below it. Building the ⋯ dropdown and the context-menu content on each of
-    // those renders costs ~200 Radix fibers per row, about 90% of a pin's
-    // render work, and none of it depends on position. An unchanged element is
+    // The menus are built once per change of what they read, not per render.
+    // Building the ⋯ dropdown and the context-menu content costs ~200 Radix
+    // fibers per row, and a row re-renders for many reasons none of them
+    // depend on (a divider moving, a status flip). An unchanged element is
     // skipped by React, and each menu still re-renders from its own store and
     // context subscriptions.
     const rowKey = s.key
@@ -1391,7 +1391,7 @@ export const SessionRow = memo(function SessionRow({ view, actions }: SessionRow
                 ? i18nT('pages.chatSidebar.opens_on_members_page')
                 : reclickPanel && !isMobile ? reclickPanelTitle() : undefined
           }
-          {...offlineProps(connected, i18nT('utils.offline.switch_sessions'))}
+          {...offlineProps(connected, i18nT('utils.offline.switch_sessions'), undefined, gatewayConnecting)}
           role="button"
           tabIndex={0}
           data-session-row={rowIdentity}
@@ -1860,7 +1860,7 @@ export const SessionRow = memo(function SessionRow({ view, actions }: SessionRow
             <div
               data-session-title
               className={`${ROW_TITLE_CLS} font-semibold text-text ${renamingHere ? '' : cardLineClass(cardLines.title)} ${agentLineInline ? AGENT_LINE_TITLE_CLS : ''}`}
-              {...(renamingHere ? {} : offlineProps(connected, i18nT('utils.offline.rename_sessions')))}
+              {...(renamingHere ? {} : offlineProps(connected, i18nT('utils.offline.rename_sessions'), undefined, gatewayConnecting))}
               // AFTER the spread, deliberately: `offlineProps` would otherwise
               // replace this with its own tooltip, and this one is the only
               // place a truncated session name is shown in full. The row's own
@@ -1911,7 +1911,7 @@ export const SessionRow = memo(function SessionRow({ view, actions }: SessionRow
               <OfflineReasonRow
                 testId={`session-rename-offline-${s.key}`}
                 className="mt-1 leading-snug whitespace-normal [overflow-wrap:anywhere] group-hover:pr-20"
-                message={i18nT('utils.offline.gateway_offline_reconnect', { action: i18nT('utils.offline.rename_sessions') })}
+                message={gatewayConnecting ? i18nT('app.gateway_connecting') : i18nT('utils.offline.gateway_offline_reconnect', { action: i18nT('utils.offline.rename_sessions') })}
               />
             )}
             {/* Secondary line: one ordered resolver decides both the words and the

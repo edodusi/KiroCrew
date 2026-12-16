@@ -52,6 +52,7 @@ import { useSecondClock } from '../../hooks/useSecondClock'
 import { toolReturned } from '../../utils/toolReturned'
 import { stripToolCallLead } from '../../lib/toolRowContract'
 import { ComputerUseSetupLink, computerUseSetupNeeded } from './ComputerUseSetupLink'
+import { registerModuleStateReset } from '../../lib/moduleStateReset'
 
 // Lazy so the rarely-shown answers card stays out of the App chunk. A chunk
 // that fails to load shows one block in the card's place, with Try Again and
@@ -81,6 +82,11 @@ const EMPTY_TOOL_LOG: ToolActivity[] = []
 // (Same philosophy as the `.ft-word` streaming reveal: already-revealed nodes
 // don't re-fire.)
 const revealedToolIds = new Set<string>()
+/** Test seam: no pill has faded in yet, as at load. */
+function __resetRevealedToolIdsForTests(): void {
+  revealedToolIds.clear()
+}
+registerModuleStateReset(__resetRevealedToolIdsForTests)
 
 // Diff cards the reader OPENED, by tool_call_id — survives virtualizer
 // unmounts for the page lifetime so an opened card does not snap shut on
@@ -93,6 +99,7 @@ const openedDiffCards = new Set<string>()
 export function resetOpenedDiffCards(): void {
   openedDiffCards.clear()
 }
+registerModuleStateReset(resetOpenedDiffCards)
 
 // ── Row slide (height easing) ──
 // The transcript is pinned to the bottom, and the virtualizer's pin is
@@ -887,7 +894,10 @@ function ToolCallLineBody({ message, slot, onFileOpen, disclosure, disclosureKey
   // written for the label.
   const transcriptProjectDir = useContext(ChatProjectDirCtx)
   const openPath = filePath ? joinProjectRelative(filePath, transcriptProjectDir) : null
-  const probeEnabled = !!openPath && isSafePath(openPath) && !!onFileOpen
+  // Not before the call is done: a running write tool names a file that does
+  // not exist yet, and a `missing` verdict measured then is shared with every
+  // chip that names the same path.
+  const probeEnabled = !!openPath && isSafePath(openPath) && !!onFileOpen && isDone
   // The existence probe shares the transcript-wide cache and batch the markdown
   // chips and diff headers use, so a file a chip already resolved costs no
   // request and N pills for one path ask once.

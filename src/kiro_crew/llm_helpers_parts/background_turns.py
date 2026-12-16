@@ -29,6 +29,7 @@ from kiro_crew.agent_sdk.drivers.acp_turn_vocab import (
 )
 from kiro_crew.agent_sdk.drivers.acp_vocab import RefusalHopText
 from kiro_crew.constants import DENY_CAUSE_SURFACE_POLICY
+from kiro_crew.deny_notice import host_reject_kwargs
 from kiro_crew.image_refs import strip_image_refs
 from kiro_crew.llm_helpers_parts.backend_errors import is_context_overflow_error
 from kiro_crew.llm_helpers_parts.model_fallback import reactive_model_candidate
@@ -364,14 +365,19 @@ async def run_bg_oneliner(
                     source=sel_source or "bg_oneliner",
                     request_id=str(event.request_id),
                 )
+                _why = (
+                    "this background one-liner is tool-free by contract; answer "
+                    "from the prompt alone"
+                )
+                reject_kwargs = host_reject_kwargs(event, _why, cause=DENY_CAUSE_SURFACE_POLICY)
                 await _steer_host_deny(
                     session,
                     event,
-                    "this background one-liner is tool-free by contract; answer "
-                    "from the prompt alone",
+                    _why,
                     cause=DENY_CAUSE_SURFACE_POLICY,
+                    reason_sent=bool(reject_kwargs),
                 )
-                await session.reject_tool(event.request_id)
+                await session.reject_tool(event.request_id, **reject_kwargs)
             elif event.kind == EVENT_TOOL_CALL:
                 # An AUTO-APPROVED tool arrives with no permission request to
                 # reject; audit it so no invocation escapes the SEL log
@@ -741,6 +747,22 @@ def _background_spawn_backend(sessions: Any) -> str | None:
     return backend if isinstance(backend, str) else None
 
 
+def _background_backend_override(sessions: Any) -> str | None:
+    """The ``backend_override`` a background session on *sessions* is created with, or ``None``.
+
+    ``SessionManager._bg_backend_override``; ``None`` when *sessions* has none or it
+    raises, which keeps the factory's own selection.
+    """
+    read = getattr(sessions, "_bg_backend_override", None)
+    if not callable(read):
+        return None
+    try:
+        override = read()
+    except Exception:
+        return None
+    return override if isinstance(override, str) else None
+
+
 async def _lite_spec_unconfirmed(
     sessions: Any,
     key: str,
@@ -887,6 +909,9 @@ async def background_turn(
     lite_before_spawn = False
     rewrites_begun = _lite_rewrites["begun"]
     spawn_backend = _background_spawn_backend(sessions)
+    spawn_override = (
+        _background_backend_override(sessions) if resolved_agent == BACKGROUND_AGENT else None
+    )
     if resolved_agent == BACKGROUND_AGENT:
         from kiro_crew.agent_sdk.agent_specs import authored_spec_toolless_verdict
 
@@ -918,11 +943,14 @@ async def background_turn(
             if memory_store:
                 await _retire_member_call(sessions, key, memory_store, log)
             raise _lite_spec_refusal(key)
+    # A registered background backend policy may move the background agent off the
+    # chats' harness (``background_backend``); the factory starts this session there.
+    # Read beside ``spawn_backend`` above, so both answer from the same facts.
+    create_kwargs: dict[str, Any] = {} if agent is None else {"agent": agent}
+    if spawn_override is not None:
+        create_kwargs["backend_override"] = spawn_override
     try:
-        if agent is None:
-            client, _new, _resumed = await sessions.get_or_create(key)
-        else:
-            client, _new, _resumed = await sessions.get_or_create(key, agent=agent)
+        client, _new, _resumed = await sessions.get_or_create(key, **create_kwargs)
     except BaseException:
         if memory_store:
             await _retire_member_call(sessions, key, memory_store, log)

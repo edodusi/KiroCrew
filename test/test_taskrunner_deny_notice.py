@@ -387,9 +387,8 @@ _PLANNER_SITES = (
     _Site('"spec_hook_deny"', "host"),
     _Site('error="hook_deny"', "host"),
     _Site('error="no_hook_store"', "host"),
-    # A Kiro Agent plan handoff (``person_ask.plan_handoff``): decomposition has nobody
-    # to ask.
-    _Site("error=_person_hold", "host"),
+    # An organisation's web ``ask`` (``web_ask_rule``): decomposition has nobody to ask.
+    _Site('error="web_ask_rule"', "host"),
 )
 
 _REJECT = re.compile(r"^\s*await \w+\.reject_tool\(")

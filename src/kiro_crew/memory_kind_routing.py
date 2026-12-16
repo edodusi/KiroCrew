@@ -382,15 +382,22 @@ async def label_enforce_kinds(result: dict, fenced: dict, ask: LabelCall) -> dic
     by a copy carrying the label, or ``fact`` when the answer gave it none, so a
     tag the model added on its own is never what decides.
 
+    Every item past *fenced*'s first ``_MAX_SEMANTIC_PER_CONSOLIDATION``, which no
+    writer reaches and the label call never sees, is left out by identity, as
+    :func:`without_routed` does, so a later stage that drops an item from the window
+    never moves an unlabelled one into it. *result* itself comes back when there is
+    neither a routed item nor such an item.
+
     Raises :class:`KindLabelUnavailable` when routed items exist and the call was
     not sent, failed, timed out or answered no ``{"kinds": {...}}`` object.
     """
     items = fenced.get("semantic")
     if not isinstance(items, list):
         return result
+    overflow = {id(item) for item in items[_MAX_SEMANTIC_PER_CONSOLIDATION:]}
     routed = [item for item in items[:_MAX_SEMANTIC_PER_CONSOLIDATION] if is_routed(item)]
     if not routed:
-        return result
+        return without_routed(result, fenced, lambda _item: False) if overflow else result
     decisions = [KindDecision(item["key"], KIND_FACT, item["value"]) for item in routed]
     labels = labels_by_index(await _ask_labels(decisions, ask), len(routed))
     if labels is None:
@@ -400,16 +407,31 @@ async def label_enforce_kinds(result: dict, fenced: dict, ask: LabelCall) -> dic
     }
     return {
         **result,
-        "semantic": [stamped.get(id(item), item) for item in result.get("semantic") or ()],
+        "semantic": [
+            stamped.get(id(item), item)
+            for item in result.get("semantic") or ()
+            if id(item) not in overflow
+        ],
     }
 
 
-def without_routed(result: dict) -> dict:
-    """*result* with its routed items left out, for a pass that cannot label them."""
+def without_routed(
+    result: dict, fenced: dict, routed: Callable[[object], object] = is_routed
+) -> dict:
+    """Leave out *routed* items and overflow when a pass cannot label its write window.
+
+    *fenced* is the same answer after ``_withhold_unseen_deletes``. Its items past
+    the first ``_MAX_SEMANTIC_PER_CONSOLIDATION`` are left out by identity, so
+    dropping a routed item never moves an unlabelled one into the writers' window.
+    """
     items = result.get("semantic")
     if not isinstance(items, list):
         return result
-    return {**result, "semantic": [item for item in items if not is_routed(item)]}
+    overflow = {id(item) for item in fenced["semantic"][_MAX_SEMANTIC_PER_CONSOLIDATION:]}
+    return {
+        **result,
+        "semantic": [item for item in items if id(item) not in overflow and not routed(item)],
+    }
 
 
 def _sibling_base(key: str) -> str | None:

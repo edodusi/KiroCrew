@@ -367,7 +367,6 @@ async def handle_app_api_proxy(
             status=403,
         )
 
-    # Resolve backend URL
     backend_url = _resolve_app_backend_url(name)
     if not backend_url:
         return web.json_response(
@@ -507,14 +506,15 @@ async def handle_app_api_proxy(
                         # up front because only the response says what it is, and
                         # the request's own leg stays bounded either way.
                         total_bound.reschedule(None)
-                    # Stream response back
+                    # Stream response back. Pairs, not a dict: a header the backend
+                    # sent as several field lines reaches the client as all of them.
                     resp = web.StreamResponse(
                         status=upstream.status,
-                        headers={
-                            k: v
+                        headers=[
+                            (k, v)
                             for k, v in upstream.headers.items()
                             if k.lower() not in _PROXY_HOP_HEADERS
-                        },
+                        ],
                     )
                     try:
                         await resp.prepare(request)

@@ -1,19 +1,25 @@
 """The calls only a person may approve, whatever approval mode is on.
 
-Three sources, asked together so a caller has one question to ask:
+Four sources, asked together so a caller has one question to ask:
 
 * an organisation's ``ask`` on a KAS call (``web_ask_rule``);
 * a call of the AWS access tool (``aws_vend.hold``);
 * a Kiro Agent workflow plan handoff (``kas_workflows.chat.needs_a_person``),
-  because approving a plan is the person deciding what the run does next.
+  because approving a plan is the person deciding what the run does next;
+* a cloud CLI command that cannot be undone (``security.soft_confirm``), only when
+  the caller passes ``soft_confirm=True``: a caller that can show a card and is not
+  under YOLO. A caller with nobody to ask leaves it off, so the call runs as before.
 
 Every place that can answer a permission request without a person asks this
 module beside the held Bot limits (``mate_held_rules.held_for``). A call named
 here takes the held path there: no rung approves it on its own, a surface with
 no approver refuses it, and its waiting card carries the person-only mark, so a
-Trust or YOLO grant's sweep of waiting cards leaves it open. A path that reads
-the organisation's ``ask`` through ``web_ask_rule`` itself asks only
-:func:`plan_handoff` here, so the AWS source does not reach it.
+Trust or YOLO grant's sweep of waiting cards leaves it open. A plan handoff is
+the exception there: every approval mode (a YOLO, an ``auto`` mode, a Trust
+whoever set it) and the Trust and YOLO sweeps answer it
+as they answer any other request (:func:`held_past_trust`), while a rule that is no
+mode (a hook rule, a grant, a source's or a spawn rule, a default approval) leaves
+it to a person and a surface with no approver refuses it.
 
 :func:`needs_person` and :func:`held_phrases` are coroutines because the AWS
 source resolves an identity for the card, off the event loop, the first time it
@@ -22,11 +28,13 @@ sees a call.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from kiro_crew import web_ask_rule
 from kiro_crew.aws_vend import hold as aws_hold
 from kiro_crew.kas_workflows.chat import needs_a_person
+from kiro_crew.security import soft_confirm as _soft
 
 #: The approval card's meta field marking a card :func:`needs_person` raised.
 CARD_META_KEY = web_ask_rule.CARD_META_KEY
@@ -41,28 +49,54 @@ PLAN_HELD_PHRASE = "this request hands a Kiro Workflows run its plan"
 def plan_handoff(event: Any) -> str:
     """:data:`PLAN_TERM` when *event* is a Kiro Agent workflow plan handoff, else ``""``.
 
-    The plan source alone, told by the request's tool id, for a path that asks
-    for no other source here.
+    The plan source alone, told by the request's tool id.
     """
     return PLAN_TERM if needs_a_person(event) else ""
 
 
-async def needs_person(event: Any) -> str:
-    """Why a person must approve *event* (``web_ask_rule``'s term, :data:`PLAN_TERM`, or
-    the AWS term), or ``""``."""
+async def needs_person(event: Any, *, soft_confirm: bool = False) -> str:
+    """Why a person must approve *event* (the web term, :data:`PLAN_TERM`, the AWS or
+    the soft-confirm term), or ``""``.
+
+    One term per request: the first source that holds the call names it, so one
+    card asks once.
+    """
     return (
-        web_ask_rule.needs_person(event) or plan_handoff(event) or await aws_hold.first_use(event)
+        web_ask_rule.needs_person(event)
+        or plan_handoff(event)
+        or await aws_hold.first_use(event)
+        or (await _soft.held(event) if soft_confirm else "")
     )
 
 
-async def held_phrases(event: Any) -> list[str]:
+async def held_phrases(event: Any, *, soft_confirm: bool = False) -> list[str]:
     """*event*'s :func:`needs_person` answer as held limits; ``[]`` when nobody must approve."""
     phrases = web_ask_rule.held_phrases(event)
     if plan_handoff(event):
         phrases = [*phrases, PLAN_HELD_PHRASE]
     if await aws_hold.first_use(event):
         phrases = [*phrases, aws_hold.HELD_PHRASE]
+    elif soft_confirm and await _soft.held(event):
+        phrases = [*phrases, _soft.HELD_PHRASE]
     return phrases
+
+
+def held_past_trust(phrases: list[str]) -> list[str]:
+    """The *phrases* (:func:`held_phrases`) an approval mode still leaves to a person.
+
+    Every phrase but a plan handoff's: under YOLO, Trust or an ``auto`` mode a plan
+    goes ahead like any other request, as on the dashboard chat path. A hook rule, a
+    grant or a default approval still leaves a plan to a person.
+    """
+    return [phrase for phrase in phrases if phrase != PLAN_HELD_PHRASE]
+
+
+def term_past_trust(term: str) -> str:
+    """*term* (:func:`needs_person`), or ``""`` for a plan handoff.
+
+    The dashboard chat holds no plan handoff: it takes the path of any other request.
+    """
+    return "" if term == PLAN_TERM else term
 
 
 def card_notice(term: str) -> str:
@@ -71,6 +105,8 @@ def card_notice(term: str) -> str:
         return aws_hold.CARD_NOTICE
     if term == PLAN_TERM:
         return f"Auto-approve not applied: {PLAN_HELD_PHRASE}, which a person approves."
+    if term == _soft.TERM:
+        return _soft.CARD_NOTICE
     return web_ask_rule.card_notice(term)
 
 
@@ -79,12 +115,13 @@ _STANDING_GRANT_FIELDS = ("trust_grantable", "trust_command_grantable", "trust_b
 
 
 def strip_standing_grants(term: str, card_meta: dict[str, Any]) -> None:
-    """Take the standing-grant offers off a first-use AWS card, in place.
+    """Take the standing-grant offers off a first-use AWS or a soft-confirm card, in place.
 
     The card answers one call. Without the server's proof fields the card shows
-    no Trust control, and the approve route refuses a trust verb sent for it.
+    no Trust control, and the approve route refuses a trust verb sent for it. A
+    soft-confirm row is turned off for good only by its own Always allow.
     """
-    if term == aws_hold.TERM:
+    if term in (aws_hold.TERM, _soft.TERM):
         for name in _STANDING_GRANT_FIELDS:
             card_meta.pop(name, None)
 
@@ -99,9 +136,28 @@ def aws_card_mark(term: str) -> dict[str, str]:
     return {"aws_first_use": "1"} if term == aws_hold.TERM else {}
 
 
+async def soft_card_mark(term: str, event: Any) -> dict[str, str]:
+    """The card fields naming a soft-confirm card's row; ``{}`` for any other *term*."""
+    return await _soft.card_mark(event) if term == _soft.TERM else {}
+
+
+def soft_card_text(mark: Mapping[str, Any]) -> str:
+    """The high-risk line and the row's reason a Slack or channel card shows, from
+    :func:`soft_card_mark`'s fields; ``""`` when *mark* names no row."""
+    if not mark.get("soft_confirm"):
+        return ""
+    return f"{_soft.HIGH_RISK_LINE} {mark.get('soft_confirm_why', '')}".rstrip()
+
+
+async def soft_card_line(phrases: list[str], event: Any) -> str:
+    """:func:`soft_card_text` for *event* when *phrases* (:func:`held_phrases`) hold
+    it for soft confirm; ``""`` otherwise."""
+    return soft_card_text(await _soft.card_mark(event)) if _soft.HELD_PHRASE in phrases else ""
+
+
 def audit_reason(term: str) -> str:
     """The audit reason for an auto-approve withheld for *term*."""
-    return term if term in (aws_hold.TERM, PLAN_TERM) else "web_ask_rule"
+    return term if term in (aws_hold.TERM, PLAN_TERM, _soft.TERM) else "web_ask_rule"
 
 
 def held_audit_reason(term: str) -> str:
@@ -115,6 +171,8 @@ def decline_audit(term: str) -> tuple[str, str]:
         return f"{aws_hold.HELD_PHRASE}, so a person must approve it", aws_hold.TERM
     if term == PLAN_TERM:
         return f"{PLAN_HELD_PHRASE}, so a person must approve it", PLAN_TERM
+    if term == _soft.TERM:
+        return f"{_soft.HELD_PHRASE}, so a person must approve it", _soft.TERM
     return (
         "the organization's policy asks before this tool, so a person must approve it",
         "web_ask_rule",
@@ -127,6 +185,8 @@ def headless_reason(phrases: list[str]) -> str:
         held = aws_hold.TERM
     elif PLAN_HELD_PHRASE in phrases:
         held = PLAN_TERM
+    elif _soft.HELD_PHRASE in phrases:
+        held = _soft.TERM
     else:
         held = "web_ask_rule"
     return f"{held}_headless"

@@ -18,11 +18,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from test_acp_harness_wire_parity import _fast_no_report_ceiling  # noqa: F401 - used by name
-from test_kas_workflows_off_switch_wire import (  # noqa: F401 - the fixture is used by name
-    _new_and_load,
-    _no_workflow_sessions_known,
-    _session_new,
-)
+from test_kas_workflows_off_switch_wire import _new_and_load, _session_new
 
 from kiro_crew.acp.client import AcpError
 from kiro_crew.acp.types import ACP_BACKEND_CLAUDE, ACP_BACKEND_KAS, ACP_BACKEND_KIRO

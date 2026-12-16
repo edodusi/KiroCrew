@@ -5,6 +5,7 @@ A held call is under a moved Bot's limit its worker could not carry exactly
 every rung that would approve on its own (a hook grant by name, the spawn rung,
 ``auto`` approval, a trusted session, YOLO) such a call still reaches the
 interactive prompt; a call no held limit covers is approved by that rung as before.
+A Kiro Agent plan handoff is held only past the hook and spawn rungs.
 """
 
 from __future__ import annotations
@@ -134,11 +135,34 @@ def _plan_handoff() -> LLMEvent:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("rung", ["hook", "spawn", "auto", "trust", "yolo"])
-async def test_a_kas_plan_handoff_reaches_the_prompt_on_every_auto_rung(monkeypatch, rung):
-    """``person_ask``: no auto rung answers a Kiro Agent workflow plan handoff, in any
-    build; ``test_every_auto_rung_asks_for_a_held_call_and_approves_the_rest`` shows
-    each rung approving an ordinary call."""
+@pytest.mark.parametrize("rung", ["auto", "trust", "yolo"])
+async def test_auto_trust_or_yolo_answers_a_kas_plan_handoff(monkeypatch, rung):
+    """``person_ask.held_past_trust``: the ``auto`` mode, a trusted session and YOLO
+    approve a Kiro Agent workflow plan handoff like any other call."""
+    # Given: a Slack turn under ``auto``, a trusted session or YOLO
+    monkeypatch.setattr(mate_held_rules, "held_for", lambda *a, **k: [])
+    monkeypatch.setattr(handler, "sel", MagicMock())
+    prompt = AsyncMock(return_value=False)
+    monkeypatch.setattr(handler, "_request_approval", prompt)
+    client = MagicMock()
+    client.approve_tool = AsyncMock(return_value=True)
+    client.reject_tool = AsyncMock()
+
+    # When: KAS asks to approve a workflow plan
+    await handler._answer_permission_request(_rung(monkeypatch, rung), client, _plan_handoff())
+
+    # Then: it goes ahead, and nobody is asked
+    client.approve_tool.assert_awaited_once_with("r1")
+    prompt.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rung", ["hook", "spawn"])
+async def test_a_kas_plan_handoff_reaches_the_prompt_past_a_hook_or_spawn_rule(monkeypatch, rung):
+    """``person_ask``: neither a hook's auto-approve nor the spawn rule answers a Kiro
+    Agent workflow plan handoff, in any build;
+    ``test_every_auto_rung_asks_for_a_held_call_and_approves_the_rest`` shows each
+    rung approving an ordinary call."""
     monkeypatch.setattr(mate_held_rules, "held_for", lambda *a, **k: [])
     monkeypatch.setattr(handler, "sel", MagicMock())
     prompt = AsyncMock(return_value=False)

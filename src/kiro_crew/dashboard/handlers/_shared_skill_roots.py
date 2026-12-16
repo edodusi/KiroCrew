@@ -12,6 +12,10 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import stat
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Iterable
 
@@ -28,6 +32,100 @@ from kiro_crew.skill_package_key import (  # noqa: F401
 from kiro_crew.skills import _trusted_skill_roots, skills_dir
 
 logger = logging.getLogger("kiro_crew.dashboard.handlers._shared")
+
+#: The open build's view, None outside one. A context variable, so a pool thread started
+#: without the build's context resolves every path whole.
+_LISTING_VIEW: ContextVar[_ResolveView | None] = ContextVar("listing_resolve_view", default=None)
+
+
+def _resolve_whole(path: Path, strict: bool) -> Path:
+    """``path.resolve()``, called as the listing called it before the view existed."""
+    return path.resolve(strict=True) if strict else path.resolve()
+
+
+class _ResolveView:
+    """``Path.resolve`` answers for ONE catalog build, each folder read once.
+
+    ``Path.resolve`` walks a path from the root, one ``lstat`` per folder, and the
+    catalog build resolves several thousand paths that share a few dozen folders.
+    Where ``$HOME`` sits under a link every one of them reads the whole chain again,
+    and in a busy gateway each read waits for the GIL. Here a path is its parent's
+    answer joined with its own name, so a build reads each folder once.
+
+    The answer is ``Path.resolve``'s: a parent's canonical form plus a name that is
+    no link IS the canonical path. A leaf that is a link, a leaf that cannot be read,
+    and a path that is relative or holds an empty, ``.`` or ``..`` name go to
+    ``Path.resolve`` whole, so link targets, loops and errors come from the standard
+    library. Answers live for one build, and only for a name that could be read and,
+    for a link, a target that exists: a name missing now may be created before the
+    build ends, and a path under it must then be resolved through it.
+    """
+
+    def __init__(self) -> None:
+        self._answers: dict[tuple[str, bool], Path] = {}
+
+    def resolve(self, path: Path, *, strict: bool = False) -> Path:
+        text = os.fspath(path)
+        key = (text, strict)
+        known = self._answers.get(key)
+        if known is not None:
+            return known
+        answer, keep = self._resolve_uncached(path, text, strict)
+        if keep:
+            self._answers[key] = answer
+        return answer
+
+    def _resolve_uncached(self, path: Path, text: str, strict: bool) -> tuple[Path, bool]:
+        """The answer for *path*, and whether the build may reuse it."""
+        parent, leaf = os.path.split(text)
+        plain = (
+            os.sep == "/"
+            and text.startswith("/")
+            and not text.startswith("//")
+            and all(name not in ("", ".", "..") for name in text[1:].split(os.sep))
+        )
+        if not plain:
+            return _resolve_whole(path, strict), False
+        try:
+            base = parent if parent == "/" else os.fspath(self.resolve(Path(parent)))
+        except (OSError, RuntimeError):
+            return _resolve_whole(path, strict), False
+        candidate = os.path.join(base, leaf)
+        try:
+            is_link = stat.S_ISLNK(os.lstat(candidate).st_mode)
+        except (OSError, ValueError):
+            return _resolve_whole(path, strict), False
+        if is_link:
+            link = type(path)(candidate)
+            try:
+                return _resolve_whole(link, True), True
+            except (OSError, RuntimeError):
+                if strict:
+                    raise
+            # A link whose target is missing may gain one before the build ends.
+            return _resolve_whole(link, False), False
+        return type(path)(candidate), True
+
+
+@contextmanager
+def one_listing_view() -> Iterator[None]:
+    """Let :func:`listing_resolve` share folder reads until the block ends."""
+    if _LISTING_VIEW.get() is not None:
+        yield
+        return
+    token = _LISTING_VIEW.set(_ResolveView())
+    try:
+        yield
+    finally:
+        _LISTING_VIEW.reset(token)
+
+
+def listing_resolve(path: Path, *, strict: bool = False) -> Path:
+    """``path.resolve(strict=strict)``, through the open listing view when there is one."""
+    view = _LISTING_VIEW.get()
+    if view is None:
+        return _resolve_whole(path, strict)
+    return view.resolve(path, strict=strict)
 
 
 def _edition_skill_roots() -> list[Path]:
@@ -82,6 +180,16 @@ def _canonical_skill_roots() -> list[Path]:
     return out
 
 
+def _path_identity(path: Path) -> Path:
+    r"""*path* resolved and spelled one way, for comparing and naming roots and files.
+
+    Windows' ``Path.resolve()`` keeps a ``\\?\`` prefix it was given, so a root and
+    its extended-length spelling would otherwise read as two places. Raises what
+    ``resolve()`` raises.
+    """
+    return platform_compat.strip_extended_length_prefix(listing_resolve(path))
+
+
 def _resolved_set(paths: Iterable[Path]) -> set[Path]:
     """Resolved forms of *paths*, skipping any that cannot be resolved.
 
@@ -92,7 +200,7 @@ def _resolved_set(paths: Iterable[Path]) -> set[Path]:
     out: set[Path] = set()
     for p in paths:
         try:
-            out.add(p.resolve())
+            out.add(_path_identity(p))
         except (OSError, RuntimeError):
             continue
     return out
@@ -113,7 +221,7 @@ def _edition_package_roots(canonical: set[Path] | None = None) -> list[Path]:
     out: list[Path] = []
     for root in _edition_skill_roots():
         try:
-            resolved = root.resolve()
+            resolved = _path_identity(root)
         except (OSError, RuntimeError):
             out.append(root)
             continue
@@ -141,7 +249,9 @@ def _dedupe_resolved(paths: list[Path]) -> list[Path]:
     seen: set[Path] = set()
     for p in paths:
         try:
-            key = platform_compat.resolve_refusing_loops(p)
+            key = platform_compat.strip_extended_length_prefix(
+                platform_compat.resolve_refusing_loops(p)
+            )
         except (OSError, RuntimeError):
             continue
         if key in seen:
@@ -156,12 +266,13 @@ def package_root_qualifier(root: Path) -> str | None:
 
     Two package roots can bundle the same relative path, and ``package/<rel>``
     then names two files. The qualifier picks one root. It is a digest of the
-    root's canonical path, so an alias of a root shares its token, the token
-    survives restarts and unrelated installs, and it never carries ``:``, ``/``
-    or a glob character. ``None`` when the root cannot be canonicalised.
+    root's canonical path, so an alias of a root (its Windows extended-length
+    spelling included) shares its token, the token survives restarts and
+    unrelated installs, and it never carries ``:``, ``/`` or a glob character.
+    ``None`` when the root cannot be canonicalised.
     """
     try:
-        basis = os.fsencode(str(root.resolve()))
+        basis = os.fsencode(str(_path_identity(root)))
     except (OSError, RuntimeError, ValueError):
         return None
     return hashlib.blake2b(basis, digest_size=_PACKAGE_QUALIFIER_BYTES).hexdigest()
@@ -179,7 +290,7 @@ def resolved_skill_file(raw: object) -> Path | None:
         path = Path(str(raw))
         if path.is_dir():
             path = path / "SKILL.md"
-        return path.resolve()
+        return _path_identity(path)
     except (OSError, RuntimeError, ValueError):
         return None
 
@@ -201,7 +312,7 @@ def fold_package_keys(per_root: list[tuple[Path, dict[str, Path]]]) -> dict[str,
         distinct: dict[Path, tuple[Path, Path]] = {}
         for root, skill_md in copies:
             try:
-                distinct.setdefault(skill_md.resolve(), (root, skill_md))
+                distinct.setdefault(_path_identity(skill_md), (root, skill_md))
             except (OSError, RuntimeError):
                 continue
         if len(distinct) == 1:

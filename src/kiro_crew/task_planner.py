@@ -214,7 +214,7 @@ def parse_tasks(text: str) -> list[Task]:
 
     try:
         parsed: Any = json.loads(text)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         parsed = _extract_json_of_type(text, (dict, list), prefer=_plan_shaped)
         if parsed is None:
             # Bound the payload: an uncapped ERROR record would evict the
@@ -464,15 +464,12 @@ async def decompose(
                     )
                     await client.reject_tool(event.request_id)
                     continue
-                # An organisation's ``ask`` on a KAS web call (``web_ask_rule``), or a
-                # Kiro Agent plan handoff (``person_ask.plan_handoff``): this phase
-                # has nobody to ask, so it is refused, never approved.
-                from kiro_crew import person_ask
+                # An organisation's ``ask`` on a KAS web call (``web_ask_rule``):
+                # this phase has nobody to ask, so it is refused, never approved.
                 from kiro_crew.web_ask_rule import held_phrases
 
-                _person_held = held_phrases(event)
-                _person_hold = "web_ask_rule" if _person_held else person_ask.plan_handoff(event)
-                if _person_hold:
+                _web_held = held_phrases(event)
+                if _web_held:
                     sel().log_tool_invocation(
                         session_key=session_key,
                         agent=agent or "kirocrew",
@@ -481,13 +478,13 @@ async def decompose(
                         tool_kind=event.tool_kind,
                         outcome="denied",
                         request_id=event.request_id,
-                        error=_person_hold,
+                        error="web_ask_rule",
                         metadata={"phase": "decomposition"},
                     )
                     await _steer_host_deny(
                         client,
                         event,
-                        "; ".join(_person_held or [person_ask.PLAN_HELD_PHRASE])
+                        "; ".join(_web_held)
                         + ", so a person must approve it, and this phase has no approver",
                         cause=DENY_CAUSE_SURFACE_POLICY,
                     )
@@ -718,8 +715,19 @@ def decompose_yaml(yaml_content: str) -> list[Task]:
         raise ImportError(
             "PyYAML is required for YAML workflow decomposition: pip install PyYAML"
         ) from exc
+    from kiro_crew.yaml_safe import NestingCappedSafeLoader
+
+    # The capped loader refuses a plan nested past the cap as a YAMLError, so
+    # the parse never reaches the recursion limit, where a finalizer the
+    # garbage collector runs fails for lack of stack.
+    # Building the loader runs the reader's printable check, so it sits inside
+    # the handler too.
     try:
-        wf = _yaml.safe_load(yaml_content)
+        loader = NestingCappedSafeLoader(yaml_content)
+        try:
+            wf = loader.get_single_data()
+        finally:
+            loader.dispose()
     except _yaml.YAMLError as exc:
         raise ValueError(f"YAML is not parseable: {exc}") from exc
     if not wf or not isinstance(wf, dict) or "agents" not in wf:

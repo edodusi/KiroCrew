@@ -325,6 +325,18 @@ _GATEWAY_SINKS: tuple[tuple[str, str, str], ...] = (
         "`clean_url` first. No field's value is read.",
     ),
     (
+        "Browser site notes",
+        "browser_harness/judge.py",
+        "The notes `browser.task_judge` keeps per site and hands back on a `reflex` "
+        "result (`judge.notes`) and a `navigate` result (`site_notes`). Each is built "
+        "by code from the loop's own move labels and fixed words, never from model "
+        "text or the goal; it passes `change_report.clean` (control characters, the "
+        "credential and exfiltration-URL redactor, split tokens) whole, then loses "
+        "field values, e-mail addresses, links, long digit runs, token-like strings "
+        "and element refs, and is cut to 120 characters before it is stored or "
+        "leaves the op route.",
+    ),
+    (
         "Subagent wait broadcasts",
         "subagent_manager/admission/waits.py",
         "The wait REASON on the `subagent_waiting` frame, which reaches every dashboard "
@@ -1062,6 +1074,22 @@ _GATEWAY_SINKS: tuple[tuple[str, str, str], ...] = (
         "value, never text written in the chat.",
     ),
     (
+        "Crew API chat items",
+        "dashboard/crew_api_chat_items.py",
+        "The text of each message item served by GET /v1/crew/chats/{chat_id}/items to "
+        "the machine owner, user text included. It passes the exfiltration-URL scanner, "
+        "then the credential scanner.",
+    ),
+    (
+        "Crew API knowledge search",
+        "dashboard/crew_api_knowledge.py",
+        "The title and snippet of each row served by POST /v1/crew/knowledge/search, to "
+        "the owner and to an app that holds knowledge.read and knowledge:read, pass the "
+        "knowledge redactor (exfiltration URLs, then credentials) before the snippet is "
+        "cut to its length cap. The score is a number and source_id an id; the query is "
+        "never logged or audited.",
+    ),
+    (
         "A conductor mode root's worker list and timeline",
         "dashboard/handlers/crew_workers.py",
         "The side panel's worker cards (a closed worker's saved title, the ledger "
@@ -1239,6 +1267,28 @@ _GATEWAY_SINKS: tuple[tuple[str, str, str], ...] = (
         "their way to the app (App Kit seam level 33). Both pass `security.redact` before "
         "the app reads them and are withheld when it cannot run; the one exception is "
         "`s3 presign`'s stdout, the signed share link the app asked for.",
+    ),
+    (
+        "An app's pod calls",
+        "apps/pods_sdk.py",
+        "The answer of a running pod's API to a read an app sent through `ctx.pods.api`, "
+        "and a failed call's reason, on their way to the app (App Kit seam level 79). The "
+        "pod answered its owner and an app is never the owner alone, so a route that mints, "
+        "returns or manages a credential, and a read whose answer no text pass bounds (a "
+        "named file, a stored channel credential, an MCP server's stored values), are "
+        "refused before the call (`instance_pane_route_class.is_credential_route`, "
+        "`is_owner_only_read`), the pod's credential is scrubbed "
+        "from the answer in every form, then the answer passes `redacted_for_app`, the app "
+        "pass the gh output takes too. The credential itself never reaches the app: the "
+        "gateway mints it and spends it on that one request.",
+    ),
+    (
+        "An app's pull request reads",
+        "apps/source_sdk.py",
+        "A pull request and its checks an app reads through `ctx.source`, and a failed "
+        "read's reason, on their way to the app (App Kit seam level 97). Core's own cache "
+        "answers; the result passes `redacted_value_for_app` as a new structure, and the "
+        "provider sign-in never leaves core.",
     ),
     (
         "An app's workflow runs",

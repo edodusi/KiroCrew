@@ -18,6 +18,7 @@ from kiro_crew.dashboard.effort_overlay_mark import (
     effort_overlay_clear_kwargs,
     settle_effort_overlay_clear,
 )
+from kiro_crew.requested_start_agent import requested_start_agent
 from kiro_crew.security import redact_and_truncate
 from kiro_crew.session import SessionEndingError
 from kiro_crew.session_capabilities import CapabilityStartupError
@@ -36,6 +37,10 @@ if TYPE_CHECKING:
         _armed_prefetches,
         _ChatSlot,
         _eager_spawn_sem,
+        _focus_holders,
+        _start_registrations,
+        _starting_spawns,
+        _superseded_starts,
         effective_session_key,
         logger,
         record_agent_selection,
@@ -55,6 +60,11 @@ if TYPE_CHECKING:
     from kiro_crew.dashboard.chat_turn.model_fallback import (
         _app_allocation_kwargs,
         _slot_backend_allocation_kwargs,
+    )
+    from kiro_crew.dashboard.chat_turn.prewarm_allowance import (
+        _admission_allowance,
+        _pressure_hold_blocks_prewarm,
+        _prewarm_allowance,
     )
     from kiro_crew.dashboard.chat_turn.session_reset import _consume_pending_reset
     from kiro_crew.dashboard.chat_turn.turn_context import _require_session_memory_assignment
@@ -254,12 +264,16 @@ _RESUME_PREFETCH_TTL_SECS = 600.0
 # on an ample host, one session when memory is tight, none when it is
 # critical — so a host that cannot afford idle agent processes stops
 # pre-warming them instead of stacking one per slot and then evicting. The
-# allowance is applied twice: as ADMISSION before the spawn (room is made by
-# evicting the oldest unclaimed session first, or the spawn is skipped when
-# the allowance is zero or making room fails) and, PROBED AFRESH, as
+# allowance is applied at four points: as ADMISSION before the spawn, sized on
+# the smaller of the allowance now, the allowance once this start is up
+# (``_prewarm_start_allowance``) and the hold (``dashboard.prewarm_pressure``)
+# -- room is made by evicting the oldest unclaimed session first, or the spawn
+# is skipped when that is zero or making room fails; PROBED AFRESH, as
 # EVICTION after registration, for an allowance that shrank while the
-# handshake ran. A claimed session is never touched by either — it just
-# falls out of the accounting.
+# handshake ran; and on every resource-pressure sample, which ends idle
+# pre-warms beyond the posture's allowance between chat signals. A claimed
+# session is never touched by any of them — it just falls out of the
+# accounting.
 _RESUME_PREFETCH_MAX_LIVE = resource_status.PREWARM_MAX_LIVE
 
 
@@ -269,6 +283,35 @@ _RESUME_PREFETCH_MAX_LIVE = resource_status.PREWARM_MAX_LIVE
 # signals admitted concurrently against an allowance of one would otherwise
 # both pass (each seeing an empty registry) and both spawn.
 _RESERVED = object()
+
+
+def eager_spawn_is_starting(task: "asyncio.Task[Any]") -> bool:
+    return task in _starting_spawns
+
+
+def hold_eager_spawn(task: "asyncio.Task[Any]") -> None:
+    if task not in _focus_holders:
+        task.add_done_callback(lambda done: _focus_holders.pop(done, None))
+    _focus_holders[task] = _focus_holders.get(task, 0) + 1
+    _superseded_starts.discard(task)
+
+
+def release_eager_spawn(task: "asyncio.Task[Any]") -> None:
+    holders = _focus_holders.get(task, 0) - 1
+    if holders > 0:
+        _focus_holders[task] = holders
+        return
+    _focus_holders.pop(task, None)
+    if task in _starting_spawns:
+        _superseded_starts.add(task)
+
+
+def _superseded_starts_blocking(new_key: str) -> "list[asyncio.Task[Any]]":
+    return [
+        task
+        for task, key in _starting_spawns.items()
+        if task in _superseded_starts and key != new_key and not task.done()
+    ]
 
 
 def _entry_arm_generation(value: object) -> float:
@@ -281,34 +324,22 @@ def _entry_arm_generation(value: object) -> float:
     return value if isinstance(value, (int, float)) else 0
 
 
-def _prewarm_allowance() -> int:
-    """Host-derived cap on idle pre-warmed sessions (see ``resource_status``).
+def prewarms_beyond(allowance: int) -> bool:
+    """Whether more registered pre-warms are live than *allowance* admits."""
+    return len([v for v in _armed_prefetches.values() if v is not _RESERVED]) > allowance
 
-    Reads ``/proc/meminfo`` (or the platform equivalent), so callers on the
-    loop run it via ``asyncio.to_thread``. One seam for tests to pin a host
-    shape without making the population tests host-dependent.
+
+async def trim_prefetches_for_pressure(sessions: Any, allowance: int) -> int:
+    """End unclaimed pre-warms beyond *allowance*, oldest first; return how many ended.
+
+    Called on the resource-pressure sample (``dashboard.prewarm_pressure``), so an
+    idle pre-warm does not outlive a host that tightened until the next chat
+    signal. Only ``remove_if_unclaimed`` ends a session, so a claimed one, a
+    running turn or one with children stays.
     """
-    return resource_status.prewarm_allowance()
-
-
-def _pressure_hold_blocks_prewarm(state: "DashboardState") -> bool:
-    """Whether the subagent gate's macOS kernel memory-pressure hold applies now.
-
-    Read at a pre-warm's ADMISSION only, never on the re-probe after one
-    registered: a speculative runtime must not take the memory held user starts
-    wait for, but one that already finished its handshake is not evicted for a
-    level that crossed WARN meanwhile. On the loop: the manager's state is
-    loop-owned, and the read is a sysctl (plus a cached config read only while
-    the level is held).
-    """
-    subagents = getattr(state, "subagents", None)
-    if subagents is None:
-        return False
-    try:
-        return subagents.memory_pressure_hold_active() is True
-    except Exception:
-        logger.debug("Eager spawn: pressure-hold read failed", exc_info=True)
-        return False
+    ended: list[str] = []
+    await _evict_prefetches_beyond(sessions, max(0, allowance), ended=ended)
+    return len(ended)
 
 
 async def _evict_prefetches_beyond(
@@ -317,8 +348,11 @@ async def _evict_prefetches_beyond(
     *,
     keep: str | None = None,
     up_to_generation: float | None = None,
+    ended: list[str] | None = None,
 ) -> bool:
     """Evict oldest unclaimed prefetches until at most *limit* remain.
+
+    *ended*, when given, collects each key whose session this call removed.
 
     *keep* is a key exempt from eviction AND from the count — the session being
     (re-)armed, whose own registration is accounted for by the caller.
@@ -368,6 +402,8 @@ async def _evict_prefetches_beyond(
                     oldest,
                     limit,
                 )
+                if ended is not None:
+                    ended.append(oldest)
             # False = claimed or already gone — either way it does not count
             # against the cap; dropping the registry entry suffices.
         except asyncio.CancelledError:
@@ -462,6 +498,9 @@ async def _cap_armed_prefetches(
     _arm_generation += 1
     _armed_prefetches.pop(new_key, None)  # re-arm moves the key to newest
     _armed_prefetches[new_key] = _arm_generation
+    registering = asyncio.current_task()
+    if registering in _starting_spawns:
+        _start_registrations[registering] = _armed_prefetches[new_key]
     if cap <= 0:
         await _evict_prefetches_beyond(sessions, 0)
         return
@@ -942,7 +981,7 @@ async def _slot_claim(
     _requested_model = slot.model or agent_model or ""
     _overlay_mark = effort_overlay_clear_kwargs(slot)
     kwargs: dict[str, Any] = dict(
-        agent=kiro_agent or slot.agent or None,
+        agent=requested_start_agent(kiro_agent, None, slot.agent),
         # Canonical crew identity — the resolver's alias, which
         # covers the default crew on an empty slot; plumbed to the
         # session so per-agent watchdog windows never depend on a
@@ -1025,10 +1064,18 @@ async def _eager_spawn(
             return
         if state.get_slot(slot.key) is not slot or slot.running:
             return
-        if _eager_spawn_sem.locked():
+        if _eager_spawn_sem.locked() and not (
+            focus_resume or start_priority is StartPriority.FOREGROUND
+        ):
             logger.info("Eager spawn: concurrency cap reached, skipping slot %s", slot.key)
             return
         async with _eager_spawn_sem:
+            if (
+                state.get_slot(slot.key) is not slot
+                or slot.running
+                or app_agent_binding_applies(slot)
+            ):
+                return
             await _consume_pending_reset(state, slot)
             if slot._pending_reset_history_key:
                 # The deferred reset could not land (busy channel turn,
@@ -1060,18 +1107,26 @@ async def _eager_spawn(
             start = await _slot_session_start(state, slot, session_key, allow_resume=allow_resume)
             if start is None:
                 return
-            if shutdown_event.is_set():
-                # The gateway began stopping during the awaits above. Its
-                # session teardown cannot see a process that is not registered
-                # yet, so a start beginning now would outlive it.
-                return
             # ADMISSION, before the process exists: the live-population cap is
             # host-derived, and on a host that cannot afford another idle
             # agent process the right move is to not spawn it — the first
             # message cold-starts exactly as if eager spawn never ran. Room
             # is made first (oldest unclaimed evicted) so the population never
             # overshoots during the handshake. Off the loop: it reads procfs.
-            allowance = await asyncio.to_thread(_prewarm_allowance)
+            allowance = await _admission_allowance(state, slot.key)
+            if (
+                state.get_slot(slot.key) is not slot
+                or slot.running
+                or _slot_binding(slot) != start.bound
+            ):
+                return
+            if shutdown_event.is_set():
+                # The gateway began stopping during the awaits above. Its
+                # session teardown cannot see a process that is not registered
+                # yet, so a start beginning now would outlive it.
+                return
+            if allowance is None:
+                return
             if allowance > 0 and _pressure_hold_blocks_prewarm(state):
                 # No new speculative runtime, but the idle ones already live are
                 # not evicted: they hold no more memory than they did, and the
@@ -1082,9 +1137,40 @@ async def _eager_spawn(
                     slot.key,
                 )
                 return
-            if not await _admit_prefetch(
+            admitted = await _admit_prefetch(
                 sessions, session_key, allowance, signal_generation=signal_generation
+            )
+            while (
+                not admitted
+                and allowance > 0
+                and (focus_resume or start_priority is StartPriority.FOREGROUND)
             ):
+                blocking = _superseded_starts_blocking(session_key)
+                if not blocking:
+                    break
+                await asyncio.wait(blocking, return_when=asyncio.FIRST_COMPLETED)
+                allowance = await _admission_allowance(state, slot.key)
+                if (
+                    state.get_slot(slot.key) is not slot
+                    or slot.running
+                    or _slot_binding(slot) != start.bound
+                    or app_agent_binding_applies(slot)
+                    or shutdown_event.is_set()
+                ):
+                    return
+                if allowance is None:
+                    return
+                if allowance > 0 and _pressure_hold_blocks_prewarm(state):
+                    logger.info(
+                        "Eager spawn: the subagent memory-pressure hold applies; leaving "
+                        "slot %s to first turn",
+                        slot.key,
+                    )
+                    return
+                admitted = await _admit_prefetch(
+                    sessions, session_key, allowance, signal_generation=signal_generation
+                )
+            if not admitted:
                 logger.info(
                     "Eager spawn: host memory admits %d pre-warmed session(s) and "
                     "%d are live; leaving slot %s to first turn",
@@ -1094,6 +1180,9 @@ async def _eager_spawn(
                 )
                 return
             _t0 = time.monotonic()
+            _this_task = asyncio.current_task()
+            if _this_task is not None:
+                _starting_spawns[_this_task] = session_key
             try:
                 await _spawn_admitted_prefetch(
                     state,
@@ -1114,6 +1203,16 @@ async def _eager_spawn(
                 # Every exit that is not a registration -- refused, another
                 # creator won, slot vanished, bindings changed, spawn raised,
                 # cancelled -- gives the reserved allowance back.
+                if _this_task is not None:
+                    _starting_spawns.pop(_this_task, None)
+                    registered = _start_registrations.pop(_this_task, None)
+                    if _this_task in _superseded_starts:
+                        _superseded_starts.discard(_this_task)
+                        if (
+                            registered is not None
+                            and _armed_prefetches.get(session_key) is registered
+                        ):
+                            _armed_prefetches[session_key] = 0
                 _release_prefetch_reservation(session_key)
     except asyncio.CancelledError:
         cancelled = True
@@ -1379,6 +1478,13 @@ async def _spawn_admitted_prefetch(
     # before the spawn cannot see that.
     allowance = await asyncio.to_thread(_prewarm_allowance)
     await _cap_armed_prefetches(sessions, session_key, cap=allowance)
+    if allowance <= 0:
+        # The start cost was more than the admission allowed for, and this
+        # session was ended moments after it began: hold new pre-warms until
+        # memory stays ample, so the next chat open does not repeat it.
+        hold = getattr(state, "prewarm_hold", None)
+        if hold is not None:
+            hold.note_trim(0)
     # allow_resume and not resumed cannot happen: a speculative
     # resume whose load fell back is rejected BEFORE registration
     # (SpeculativeResumeRefused, caught above) precisely so no
