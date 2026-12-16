@@ -39,6 +39,7 @@ if TYPE_CHECKING:
         is_sensitive_canonical_path,
         is_sensitive_path,
         load_window_off_loop,
+        nested_repo_config_keys,
         no_index_diff,
         patch_hunks,
         popen_limited,
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
         redact_path_segments,
         require_owner_dashboard_request,
         rows_omit_files,
+        run_sandboxed_git,
         sandboxed_spawn_argv,
         session_runs_remotely,
         slot_history_key,
@@ -340,6 +342,15 @@ def _repo_filter_refusal_cause(git_cmd: list[str], base: str, env: dict) -> str:
     probe failure refuses: an unreadable scope cannot be proven filter-free.
     The probe itself is safe — ``git config`` reads files and never runs
     drivers.
+
+    The same rule holds for each initialized submodule, recursively: ``status``
+    starts a child git in each one, from any folder of the work tree, and that
+    child reads the submodule's OWN config, which no scope above covers and no
+    ``-c`` pin reaches for a driver name the submodule picks. Those keys come from
+    the shared nested-repository walk
+    (:func:`kiro_crew.platform.update_governance.nested_repo_config_keys`, whose
+    probe gits run in the OS sandbox like the calls here) and are matched against
+    the same filter-driver keys; a walk that did not finish is ``"unreadable"``.
     """
     scopes = ["--local"]
     # --local is load-bearing: git takes the extension from the REPO config
@@ -376,7 +387,35 @@ def _repo_filter_refusal_cause(git_cmd: list[str], base: str, env: dict) -> str:
         for key in out.splitlines():
             if _GIT_FILTER_KEY_RE.match(key.strip()):
                 return "declared"
-    return ""
+
+    def _sandboxed_run(
+        argv: list[str],
+        *,
+        cwd: str,
+        env: dict[str, str],
+        timeout: float,
+        capture_output: bool = True,
+        input: bytes | None = None,
+    ) -> subprocess.CompletedProcess[bytes]:
+        rc, out, err = run_sandboxed_git(
+            sandboxed_spawn_argv,
+            list(argv),
+            mode="strict",
+            env=env,
+            cwd=cwd,
+            stdin=input,
+            timeout=timeout,
+        )
+        return subprocess.CompletedProcess(argv, rc, out, err)
+
+    try:
+        nested = nested_repo_config_keys(base, git="git", run=_sandboxed_run, env=env)
+    except RuntimeError:
+        # A probe git the sandbox did not start (``ConfigHookScanError`` is one).
+        return "unreadable"
+    if nested is None:
+        return "unreadable"
+    return "declared" if any(_GIT_FILTER_KEY_RE.fullmatch(key) for key in nested) else ""
 
 
 async def api_project_git_status(request: web.Request) -> web.Response:
