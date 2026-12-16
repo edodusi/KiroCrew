@@ -39,7 +39,10 @@ async def _install_kas_workflow_hooks(state: DashboardState) -> None:
     """
 
     def _import_in_thread() -> None:
-        from kiro_crew.dashboard import background_tasks  # noqa: F401
+        from kiro_crew.dashboard import background_tasks
+
+        # The jobs the last gateway stop interrupted, for their chats' job lists.
+        background_tasks.load_interrupted()
         from kiro_crew.dashboard.handlers.kas_workflows import observe_turn_starter  # noqa: F401
         from kiro_crew.dashboard.kas_workflow_triggers import (  # noqa: F401
             install_kas_workflow_triggers,
@@ -50,6 +53,10 @@ async def _install_kas_workflow_hooks(state: DashboardState) -> None:
         await asyncio.to_thread(_import_in_thread)
         if state.workflow_startup_stopping:
             return
+        from kiro_crew.dashboard import background_tasks as _bg_tasks
+
+        # A list read before that load ended showed none of them: read again.
+        _bg_tasks.interrupted_loaded(state)
         # Loaded by the thread above, so these imports only read sys.modules.
         from kiro_crew.dashboard.handlers.kas_workflows import (
             observe_turn_starter,

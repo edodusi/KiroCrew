@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -1434,3 +1435,86 @@ def test_process_groups_sums_each_job_group_under_the_engine(monkeypatch):
     assert dash_bt._process_groups(1) == []
     monkeypatch.setattr(compat, "read_proc_stat", lambda _pid: None)
     assert dash_bt._process_groups(100) == []
+
+
+def test_jobs_a_gateway_stop_interrupted_are_listed_again_after_the_restart(
+    monkeypatch, tmp_path, _fresh_store
+):
+    slot = _slot()
+    state = _State(slot)
+    monkeypatch.setattr(dash_bt, "_notice", lambda *_a: None)
+    monkeypatch.setattr(dash_bt, "_interrupted_path", lambda: tmp_path / "interrupted.json")
+    monkeypatch.setattr(bt, "provider_session", lambda p: (p, bt.BACKEND_KAS))
+    dash_bt.watch(state, slot, "sid-1")
+    _fresh_store.upsert(
+        "sid-1", bt.BACKEND_KAS, "j", status=bt.STATUS_RUNNING, description="npm test"
+    )
+    assert dash_bt.gateway_stopping(state) == 1
+    dash_bt.save_interrupted()
+    # The next gateway: a new, empty record, and a new engine session for the chat.
+    monkeypatch.setattr(bt, "STORE", bt.BackgroundTaskStore())
+    assert bt.STORE.interrupted("dashboard:chat-1") == []
+    assert dash_bt.load_interrupted() == 1
+    [row] = bt.STORE.interrupted("dashboard:chat-1")
+    assert row.id == "j" and row.status == bt.STATUS_OUTCOME_UNKNOWN
+    assert row.description == "npm test" and row.notice
+    # A second stop keeps them for the start after that.
+    dash_bt.save_interrupted()
+    monkeypatch.setattr(bt, "STORE", bt.BackgroundTaskStore())
+    assert dash_bt.load_interrupted() == 1
+    # A dashboard that read the list before the load ended reads it again.
+    other = _slot("chat-2")
+    state._slots[other.key] = other
+    state.frames.clear()
+    monkeypatch.setattr(dash_bt, "preview_on", lambda: True)
+    dash_bt.interrupted_loaded(state)
+    assert state.frames == [(dash_bt.WS_TASKS_RESET, {"slot": slot.key})]
+    monkeypatch.setattr(dash_bt, "preview_on", lambda: False)
+    dash_bt.interrupted_loaded(state)
+    assert len(state.frames) == 1
+
+
+def test_a_saved_interrupted_row_that_is_not_one_is_dropped():
+    store = bt.BackgroundTaskStore()
+    saved = {
+        "dashboard:chat-1": [
+            {"id": "ok", "backend": bt.BACKEND_KAS, "kind": bt.KIND_SHELL},
+            {"id": "x", "backend": "other", "kind": bt.KIND_SHELL},
+            {"id": "y\nz", "backend": bt.BACKEND_KAS, "kind": bt.KIND_SHELL},
+            "not a row",
+        ],
+        "": [{"id": "k", "backend": bt.BACKEND_KAS, "kind": bt.KIND_SHELL}],
+    }
+    assert store.restore_interrupted(saved) == 1
+    assert [t.id for t in store.interrupted("dashboard:chat-1")] == ["ok"]
+    assert store.restore_interrupted("garbage") == 0
+
+
+def test_a_job_interrupted_twice_is_kept_once(_fresh_store):
+    """A restored job its chat's session loads again is that session's: the next stop
+    keeps it once, and a file that already holds it twice loads it once."""
+    row = {"id": "j", "backend": bt.BACKEND_KAS, "kind": bt.KIND_SHELL}
+    store = bt.BackgroundTaskStore()
+    assert store.restore_interrupted({"dashboard:chat-1": [row, dict(row), dict(row, id="k")]}) == 2
+    assert [t.id for t in store.interrupted("dashboard:chat-1")] == ["j", "k"]
+    # The chat's session loads and KAS's card names j again; the gateway stops.
+    store.bind("sid-1", "dashboard:chat-1", lambda _sid, _task: None)
+    store.upsert("sid-1", bt.BACKEND_KAS, "j", status=bt.STATUS_OUTCOME_UNKNOWN)
+    snapshot = store.interrupted_snapshot()
+    assert [r["id"] for r in snapshot["dashboard:chat-1"]] == ["k", "j"]
+    # Loaded again and ended at that load: its session's own row, not an interrupted one.
+    store.upsert("sid-1", bt.BACKEND_KAS, "j", status=bt.STATUS_COMPLETED)
+    assert [r["id"] for r in store.interrupted_snapshot()["dashboard:chat-1"]] == ["k"]
+
+
+def test_a_gateway_stop_with_no_interrupted_job_writes_nothing(monkeypatch, tmp_path, _fresh_store):
+    path = tmp_path / "state" / "interrupted.json"
+    monkeypatch.setattr(dash_bt, "_interrupted_path", lambda: path)
+    dash_bt.save_interrupted({})
+    assert not path.parent.exists()
+    dash_bt.save_interrupted({"dashboard:chat-1": [{"id": "j"}]})
+    assert path.is_file()
+    if os.name == "posix":  # Windows reports no POSIX permission bits
+        assert (path.parent.stat().st_mode & 0o077) == 0
+    dash_bt.save_interrupted({})
+    assert not path.exists()
