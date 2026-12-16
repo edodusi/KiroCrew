@@ -711,6 +711,16 @@ gets past it. It names a command wherever it appears, so a Hooks-page hook or
 another event's hook with the same command runs too; add an `events` list
 beside it to keep it to the events you mean.
 
+**A profile bound to an agent decides for that agent's own hooks.** A profile
+with `"bind": {"type": "task", "id": "my-agent"}` answers the
+`capabilities.script_hooks` row for the hooks in `my-agent`'s spec, in place of
+the profile bound to where they run (scheduled jobs, sub-agents), as it does
+for `my-agent`'s tool calls. So you can let one agent's
+hooks run on scheduled jobs, or keep them off, without changing the profile
+every other agent there uses. A task profile that leaves the row out changes
+nothing for hooks: the profile of where they run still decides. Hooks-page hooks and hook files belong to no agent and follow the
+profile of where they run.
+
 **On kiro-cli's v2 engine a `userPromptSubmit` hook reads the whole prompt.** A
 session runs on that older engine when a Kiro CLI choice meets a kiro-cli without
 its v3 engine (the gateway log then says Kiro Crew "keeps running kiro-cli's v2

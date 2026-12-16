@@ -12,6 +12,10 @@ check (``hook_runtime.governance_gate._script_hooks_capability_denied``), which
 already decides whether hooks run at all and, in an LTS build, that only
 the policy can turn them on. A list the policy does not name permits every event,
 so with no policy nothing changes.
+
+Every one of these checks takes the agent the hook belongs to (:func:`hook_agent`),
+so a profile bound to that agent (``{"type": "task", "id": "<agent>"}``) that names
+``capabilities.script_hooks`` decides before the surface's (:func:`deciding_agent`).
 """
 
 from __future__ import annotations
@@ -46,10 +50,27 @@ class PolicyRefusal(str):
         return self
 
 
-def event_refusal(session_key: str, event: str) -> "str | None":
+def deciding_agent(agent: str) -> str:
+    """*agent* when its ``task`` profile names ``capabilities.script_hooks``, else ``""``.
+
+    A task profile that leaves the row out says nothing about hooks, so the
+    surface profile, or the deny-all an unattended surface gets without one,
+    still decides. Asking with the agent there would let the omitted row permit.
+    """
+    if not agent:
+        return ""
+    from kiro_crew.platform.governance_profiles import resolve_task_bound_profile
+
+    profile = resolve_task_bound_profile(agent)
+    if profile is None or profile.get(SCRIPT_HOOKS_SCOPE) is None:
+        return ""
+    return agent
+
+
+def event_refusal(session_key: str, event: str, agent: str = "") -> "str | None":
     """Why the policy refuses a script hook on *event*; ``None`` when it permits.
 
-    Asked on *session_key*, as the capability check is. An empty *event* is not
+    Asked on *session_key* and *agent*, as the capability check is. An empty *event* is not
     asked. An evaluation error refuses in an LTS build and permits in an
     ``oss`` one, matching the capability check. Blocking: call off the event loop.
     """
@@ -62,10 +83,12 @@ def event_refusal(session_key: str, event: str) -> "str | None":
     try:
         from kiro_crew.platform.governance_profiles import governance_permits
 
+        agent = deciding_agent(agent)
         decision = governance_permits(
             SCRIPT_HOOKS_SCOPE,
             f"events:{event}",
             session_key=session_key,
+            agent=agent,
             log_warning=False,
             fail_closed=lts,
         )
@@ -79,8 +102,8 @@ def event_refusal(session_key: str, event: str) -> "str | None":
     return None
 
 
-def _spec_place(hook: object) -> "tuple[str, int] | None":
-    """``(<agent>/<Event>, n)`` for an agent spec's own hook, else ``None``."""
+def _spec_parts(hook: object) -> "tuple[str, str, int] | None":
+    """``(agent, Event, n)`` for a hook converted from a spec or hook file, else ``None``."""
     hook_id = str(getattr(hook, "id", "") or "")
     if getattr(hook, "spec_origin", "") and hook_id.startswith("spec:"):
         # The id is ``spec:<agent>:<Event>:<index>`` (``agent_sdk.spec_hooks._hook``);
@@ -89,8 +112,31 @@ def _spec_place(hook: object) -> "tuple[str, int] | None":
         if len(parts) == 3:
             agent, event, index = parts
             if agent and event and index.isascii() and index.isdigit():
-                return f"{agent}/{event}", int(index) + 1
+                return agent, event, int(index) + 1
     return None
+
+
+def _spec_place(hook: object) -> "tuple[str, int] | None":
+    """``(<agent>/<Event>, n)`` for an agent spec's own hook, else ``None``."""
+    parts = _spec_parts(hook)
+    return None if parts is None else (f"{parts[0]}/{parts[1]}", parts[2])
+
+
+#: A hook file's hook carries another origin: its ``userfile:``/``projectfile:`` "agent" is no agent.
+_AGENT_SPEC_ORIGINS = frozenset({"user", "project"})
+
+
+def hook_agent(hook: object) -> str:
+    """The agent whose spec supplied *hook*, or ``""`` for a hook no agent owns.
+
+    Read from the hook's id only when its in-memory ``spec_origin`` says a spec
+    supplied it, so a ``hooks.json`` entry whose id copies the spec shape names no
+    agent. A sub-agent's hook names the sub-agent, whichever session it is judged on.
+    """
+    if getattr(hook, "spec_origin", "") not in _AGENT_SPEC_ORIGINS:
+        return ""
+    parts = _spec_parts(hook)
+    return parts[0] if parts is not None else ""
 
 
 def hook_policy_name(hook: object) -> str:
@@ -152,10 +198,12 @@ def _binds(decision: object) -> bool:
     )
 
 
-def hook_refusal(session_key: str, hook: object, command: "str | None" = None) -> "str | None":
+def hook_refusal(
+    session_key: str, hook: object, command: "str | None" = None, agent: str = ""
+) -> "str | None":
     """Why the policy's ``hooks`` list refuses *hook*; ``None`` when it permits.
 
-    Asked as ``hooks:<name>`` (:func:`hook_policy_name`) on *session_key*, after
+    Asked as ``hooks:<name>`` (:func:`hook_policy_name`) on *session_key* and *agent*, after
     :func:`event_refusal`, and, for a hook with a :func:`hook_stable_name`, as
     ``hooks:<that name>`` too. Each name is judged by the policy and the profile
     together. A refusal of either name that :func:`_binds` refuses; short of
@@ -179,21 +227,24 @@ def hook_refusal(session_key: str, hook: object, command: "str | None" = None) -
                 SCRIPT_HOOKS_SCOPE,
                 item,
                 session_key=session_key,
+                agent=agent,
                 log_warning=False,
                 fail_closed=lts,
             )
-            _audit_command_decision(session_key, hook, label, decision)
+            _audit_command_decision(session_key, hook, label, decision, agent)
             return decision
         return vet_and_audit(
             SCRIPT_HOOKS_SCOPE,
             item,
             session_key=session_key,
             tool_name=f"run_script_hook:{label}",
+            agent=agent,
             log_warning=False,
             fail_closed=lts,
         )
 
     try:
+        agent = deciding_agent(agent)
         return _name_refusal(hook, ask, command)
     except PlatformCompositionError:
         raise
@@ -202,7 +253,7 @@ def hook_refusal(session_key: str, hook: object, command: "str | None" = None) -
         return "script_hooks governance unavailable (fail-closed)" if lts else None
 
 
-def hook_refusal_without_audit(session_key: str, hook: object) -> "str | None":
+def hook_refusal_without_audit(session_key: str, hook: object, agent: str = "") -> "str | None":
     """What :func:`hook_refusal` answers, without a decision row per name.
 
     An evaluation error refuses in every edition. Blocking: call off the event loop.
@@ -215,10 +266,12 @@ def hook_refusal_without_audit(session_key: str, hook: object) -> "str | None":
             SCRIPT_HOOKS_SCOPE,
             item,
             session_key=session_key,
+            agent=agent,
             log_warning=False,
             fail_closed=True,
         )
 
+    agent = deciding_agent(agent)
     return _name_refusal(hook, ask, None)
 
 
@@ -253,7 +306,9 @@ def _name_refusal(
 COMMANDS_LIST = f"{SCRIPT_HOOKS_SCOPE}.scopes.commands"
 
 
-def _audit_command_decision(session_key: str, hook: object, name: str, decision: object) -> None:
+def _audit_command_decision(
+    session_key: str, hook: object, name: str, decision: object, agent: str = ""
+) -> None:
     """Record a ``commands`` decision by the hook's name and event, never its command.
 
     The decision's own item and reason quote the command, which can carry a
@@ -268,6 +323,7 @@ def _audit_command_decision(session_key: str, hook: object, name: str, decision:
 
         sel().log_governance_decision(
             session_key=session_key,
+            agent=agent or "kirocrew",
             tool_name=f"run_script_hook:{name}",
             scope=SCRIPT_HOOKS_SCOPE,
             item=f"commands:{name}",

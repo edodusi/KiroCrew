@@ -121,10 +121,10 @@ def _policy_permitted(hook: object, session_key: str) -> bool:
     projection and each claim ask, and neither runs the hook. An answer that
     cannot be had reads as a refusal.
     """
-    from kiro_crew.hook_event_governance import hook_refusal_without_audit
+    from kiro_crew.hook_event_governance import hook_agent, hook_refusal_without_audit
 
     try:
-        return hook_refusal_without_audit(session_key, hook) is None
+        return hook_refusal_without_audit(session_key, hook, hook_agent(hook)) is None
     except Exception:  # noqa: BLE001 - an unproven permission covers nothing
         logger.warning("sub-agent hook policy could not be checked; it covers no sub-agent")
         return False

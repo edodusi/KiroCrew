@@ -2243,6 +2243,29 @@ every browser op (`browser_ops.run_browser_op`) asks the same agents the same wa
 browse check); a refusal there ends that op only, and the browser goes on serving other
 chats.
 
+`capabilities.script_hooks` (the gate and its `events`, `hooks` and `commands`
+lists) is asked for the agent the hook belongs to, not the session's.
+`hook_event_governance.hook_agent` reads it from an agent spec's own hook
+(`spec_origin` `user` or `project`, id `spec:<agent>:<Event>:<n>`), so a
+sub-agent's hook names the sub-agent even when it is judged on its parent's key. A
+Hooks-page hook, a `~/.kiro/hooks` or project hook file's hook, and a `hooks.json`
+entry whose id copies that shape belong to no agent and are judged by the app or
+surface profile alone. With an agent whose `task` profile names the row, that
+profile answers in place of the surface's, so an owner can let one agent's hooks run
+on an unattended surface, or keep them off, without changing the surface profile for
+every agent. A `task` profile that does not name the row says nothing about hooks:
+the check asks with no agent (`hook_event_governance.deciding_agent`), so the
+surface profile, or the deny-all an unattended surface resolves without one, still
+decides. The policy ceiling and the LTS lock bound the answer either way. Every place a hook is judged asks with the same agent:
+`run_script_hook`, the skills-only path in `ScriptHookStore.fire`, KAS's
+`executeHook` gates (`kas_wire._gate_hook_command`, `event_refusal`,
+`hook_refusal`) and the sub-agent hook projection (`kas_target_hooks._policy_permitted`).
+Two checks ask with no agent because the hooks they stand for belong to none: the
+heartbeat turn's pre-check, whose gate fires only hook files (the derived
+`kirocrew-heartbeat` spec carries no hooks), and the host-wide kiro-cli hook
+materialization (`kiro_hooks._user_kiro_hooks_locked`), which keeps the host key alone.
+The audit rows of these checks name the agent.
+
 **`identity_proven` is true for ANY non-empty session key**, so an unattended
 surface that *does* carry a key — `cron:<job>`, `subagent:<id>`, `taskrunner` —
 resolves to `None` (policy-ceiling-only), **not** `deny_all_profile`; only `_bg`

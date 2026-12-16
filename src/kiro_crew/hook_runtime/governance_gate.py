@@ -233,13 +233,15 @@ def _audit_governance(session_key: str, agent: str, tool_name: str, decision: ob
         logger.debug("governance audit emit failed", exc_info=True)
 
 
-def _script_hooks_capability_denied(session_key: str = "") -> str | None:
+def _script_hooks_capability_denied(session_key: str = "", agent: str = "") -> str | None:
     """Return a denial reason if governance disables ``capabilities.script_hooks``.
 
     Script hooks run an operator/agent-authored shell command in a subprocess
     (``run_script_hook`` → ``/bin/sh -c``), an arbitrary code-execution surface.
     The ``capabilities.script_hooks`` gate (default OFF in the catalog) lets a
-    policy/profile forbid firing them.  Best-effort beyond the always-on
+    policy/profile forbid firing them. *agent* is the agent the hook belongs to
+    (``hook_event_governance.hook_agent``): a profile bound to it decides before
+    the surface's when it names the row (``deciding_agent``).  Best-effort beyond the always-on
     sandbox/redaction guards: a ``PlatformCompositionError`` propagates
     (fail-closed CPP); any other error degrades to "no opinion" (None) so a
     transient governance glitch cannot wedge every hook.
@@ -247,10 +249,13 @@ def _script_hooks_capability_denied(session_key: str = "") -> str | None:
     from kiro_crew.platform.context import PlatformCompositionError
 
     try:
+        from kiro_crew.hook_event_governance import deciding_agent
         from kiro_crew.platform.governance_profiles import governance_permits
 
         # item="" → the CapabilityGate's ``enabled`` flag is what is queried.
-        decision = governance_permits("capabilities.script_hooks", "", session_key=session_key)
+        decision = governance_permits(
+            "capabilities.script_hooks", "", session_key=session_key, agent=deciding_agent(agent)
+        )
         if not getattr(decision, "permitted", True):
             from kiro_crew.hook_event_governance import PolicyRefusal
 
@@ -285,7 +290,7 @@ def _script_hooks_capability_denied(session_key: str = "") -> str | None:
 
 
 def _audit_governance_hook_decision(
-    session_key: str, hook_label: str, outcome: str, reason: str
+    session_key: str, hook_label: str, outcome: str, reason: str, agent: str = ""
 ) -> None:
     """Best-effort SEL audit for a script/skills-only hook governance decision.
 
@@ -295,6 +300,7 @@ def _audit_governance_hook_decision(
     try:
         sel().log_governance_decision(
             session_key=session_key,
+            agent=agent or "kirocrew",
             tool_name=hook_label,
             scope="capabilities.script_hooks",
             outcome=outcome,

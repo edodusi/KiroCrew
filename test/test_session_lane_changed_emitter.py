@@ -50,7 +50,7 @@ def _reset_global_store(_floor_monkeypatch):
     """
     set_global_hook_store(None)  # type: ignore[arg-type]
     _floor_monkeypatch.setattr(
-        "kiro_crew.hooks._script_hooks_capability_denied", lambda sk="": None
+        "kiro_crew.hooks._script_hooks_capability_denied", lambda sk="", agent="": None
     )
     yield
     set_global_hook_store(None)  # type: ignore[arg-type]
@@ -170,7 +170,7 @@ class TestTheRouteActuallyFiresTheEvent:
         monkeypatch.setattr("kiro_crew.dashboard.state.config_dir", lambda: tmp_path)
         asked: list[str] = []
 
-        def _deny(sk: str = "") -> str:
+        def _deny(sk: str = "", agent: str = "") -> str:
             asked.append(sk)
             return "off"
 
