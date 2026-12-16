@@ -55,6 +55,9 @@ puts a note in the user's bell for the machine owner and for an app credential t
 ``/v1/files`` keeps a file for its uploader's own turns, the machine owner's or an app
 credential's that holds ``responses:write``, and ``/v1/files/{file_id}`` deletes it
 (``crew_api_files``).
+``/v1/crew/memory/recall`` searches the user's Global memory for the machine owner and
+for an app credential whose grant holds ``memory.read``, ``memory.global``,
+``memory:read`` and the Global memory switch (``crew_api_memory``).
 """
 
 from __future__ import annotations
@@ -107,6 +110,7 @@ from kiro_crew.dashboard.crew_api_github_commands import api_github_command
 from kiro_crew.dashboard.crew_api_grant_self import api_grant_self
 from kiro_crew.dashboard.crew_api_instance import api_capabilities, api_info
 from kiro_crew.dashboard.crew_api_knowledge import api_knowledge_search
+from kiro_crew.dashboard.crew_api_memory import api_memory_recall
 from kiro_crew.dashboard.crew_api_models import api_models
 from kiro_crew.dashboard.crew_api_notifications import api_notification_send
 from kiro_crew.dashboard.crew_api_owner import owner_route
@@ -280,6 +284,7 @@ def register(app: web.Application) -> None:
     # Only an installed App's credential; a command id holds ``/`` (crew_api_github_commands).
     app.router.add_post(GITHUB_COMMAND_ROUTE, api_github_command)
     app.router.add_post("/v1/crew/knowledge/search", api_knowledge_search)
+    app.router.add_post("/v1/crew/memory/recall", api_memory_recall)
     app.router.add_post("/v1/crew/notifications", api_notification_send)
     # POST /v1/files and DELETE /v1/files/{file_id}, their store and its hourly sweep.
     crew_api_files.register(app)
