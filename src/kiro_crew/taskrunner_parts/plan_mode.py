@@ -306,6 +306,8 @@ async def start_workflow_definition(
         # must relinquish both identities so its chat caller can report the
         # rejection without leaving an inert run behind.
         await self.delete_run(run.task_id)
+        if self._admission_closed():
+            return {"error": str(exc), "admission_closed": True}
         return {"error": str(exc)}
     return {"task_id": run.task_id, "run_id": run.workflow_run_id}
 
