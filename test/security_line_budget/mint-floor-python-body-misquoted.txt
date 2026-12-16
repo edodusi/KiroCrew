@@ -1,9 +1,9 @@
-+108
++133
 The credential-mint floor reads a `python -` here-document body as Python when an
 escaped quote such as `'a\'b'` leaves a shell quote open. The shell reader then splits
 the whole text on whitespace, and a lone `*` from a Python string became a word that
 may glob to the CLI, so a body that names no product surface was refused. When every
-such body is Python that imports nothing, has no `match` statement, and holds no dunder,
+such body is pure ASCII with no source-encoding line, imports nothing, has no `match`, and holds no dunder,
 frame attribute or code-running builtin in any name, attribute, keyword or string
 (`_python_body_reaches_no_process`, `_python_escape_word`), the program is a bare
 `python`, and the text splits once those bodies are blanked (`_python_body_misquoted`),

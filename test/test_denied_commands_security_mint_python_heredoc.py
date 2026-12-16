@@ -107,3 +107,19 @@ _TRACEBACK_RUN = (
 def test_a_body_with_an_escape_route_may_reach_a_process(body):
     assert not _argv_floor._python_body_reaches_no_process(body)
     assert (_denied_by(f"python3 - <<'EOF'\n{body}EOF") or "").startswith(_RULE_MINT)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # Python decodes the program by a declared source encoding; ``ast.parse`` does not.
+        f"# coding: utf-7\n{_STAR}\n",
+        f"#!/usr/bin/env python3\n# -*- coding: latin-1 -*-\n{_STAR}\n",
+        f"# vim: set fileencoding=utf-8 :\n{_STAR}\n",
+        # A byte outside ASCII, which a declared or default decoding may read otherwise.
+        f"f('x * a{_BS}' {_TOK} r\u00e9')\n",
+    ],
+)
+def test_a_body_whose_decoding_is_unproven_may_reach_a_process(body):
+    assert not _argv_floor._python_body_reaches_no_process(body)
+    assert (_denied_by(f"python3 - <<'EOF'\n{body}EOF") or "").startswith(_RULE_MINT)

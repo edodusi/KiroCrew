@@ -12,6 +12,7 @@ reaches this module (:mod:`kiro_crew._facade_mirror`).
 from __future__ import annotations
 
 import ast
+import re
 
 #: The call names a ``python -`` body may invoke as a top-level statement and still
 #: be inert: ``print`` writes to stdout; a ``Path(...)`` / ``open(...)`` write stores
@@ -174,6 +175,23 @@ _PYTHON_FRAME_ATTRS = frozenset(
 )
 
 
+#: The mark of a PEP 263 source-encoding line, searched after a ``#``.
+_PYTHON_CODING_RE = re.compile(r"coding[:=]")
+
+
+def _python_declares_coding(body: str) -> bool:
+    """True if any line of *body* has ``coding:`` or ``coding=`` after a ``#``.
+
+    PEP 263 reads only the first two lines, but Python also ends a line at a ``\\r``,
+    which a ``\\n`` split does not, so every line is read: wider is safe here.
+    """
+    for line in body.split("\n"):
+        hash_at = line.find("#")
+        if hash_at >= 0 and _PYTHON_CODING_RE.search(line, hash_at):
+            return True
+    return False
+
+
 def _python_escape_word(word: str) -> bool:
     """True if *word* names or spells a route to a module without an import."""
     return (
@@ -194,6 +212,11 @@ def _python_body_reaches_no_process(body: str) -> bool:
     module that runs a command, so no string of it reaches a shell. Every string field
     of every node is read, so a node kind not named here still fails closed.
     """
+    # Python decodes a program it reads by its source encoding, which ``ast.parse`` of
+    # a string ignores: so a coding line, or any byte a decoding could read otherwise,
+    # leaves the parsed text unproven.
+    if not body.isascii() or _python_declares_coding(body):
+        return False
     try:
         tree = ast.parse(body)
     except (SyntaxError, ValueError, RecursionError):
