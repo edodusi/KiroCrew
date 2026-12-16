@@ -161,7 +161,7 @@ _MEMBERS: dict[str, tuple[str, object, str, str]] = {
     "ack_job_async": ("function", True, "1dcd84422c4a", "job_writes"),
     "active_session_keys": ("function", False, "602c14087aa8", "run_registry"),
     "add_job": ("function", False, "d1b9c818eb61", "job_writes"),
-    "add_job_async": ("function", True, "8dc5bee62d1b", "job_writes"),
+    "add_job_async": ("function", True, "c6fe4ff7bbed", "job_writes"),
     "add_job_if_absent": ("function", False, "43f1e87b70b1", "job_writes"),
     "add_job_if_absent_async": ("function", True, "43f1e87b70b1", "job_writes"),
     "add_managed_job": ("function", False, "f55b6bbe148d", "job_writes"),

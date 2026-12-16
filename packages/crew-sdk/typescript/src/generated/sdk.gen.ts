@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type ServerSentEventsResult, type TDataShape, urlSearchParamsBodySerializer } from './client/index.js';
-import type { CancelResponseData, CancelResponseErrors, CancelResponseResponses, CreateArtifactCommentData, CreateArtifactCommentErrors, CreateArtifactCommentResponses, CreateArtifactData, CreateArtifactErrors, CreateArtifactResponses, CreateBotWakeData, CreateBotWakeErrors, CreateBotWakeResponses, CreateConversationData, CreateConversationErrors, CreateConversationResponses, CreateEntryTokenData, CreateEntryTokenErrors, CreateEntryTokenResponses, CreateFileData, CreateFileErrors, CreateFileResponses, CreateNotificationData, CreateNotificationErrors, CreateNotificationResponses, CreateOwnerEntryGrantData, CreateOwnerEntryGrantErrors, CreateOwnerEntryGrantResponses, CreateResponseData, CreateResponseErrors, CreateResponseResponses, DecideOwnerApprovalData, DecideOwnerApprovalErrors, DecideOwnerApprovalResponses, DecideOwnerGrantRequestData, DecideOwnerGrantRequestErrors, DecideOwnerGrantRequestResponses, DeleteArtifactData, DeleteArtifactErrors, DeleteArtifactResponses, DeleteConversationData, DeleteConversationErrors, DeleteConversationResponses, DeleteFileData, DeleteFileErrors, DeleteFileResponses, GetApprovalData, GetApprovalErrors, GetApprovalResponses, GetArtifactData, GetArtifactErrors, GetArtifactResponses, GetCapabilitiesData, GetCapabilitiesErrors, GetCapabilitiesResponses, GetChatStreamData, GetChatStreamErrors, GetChatStreamResponse, GetChatStreamResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetGrantData, GetGrantErrors, GetGrantResponses, GetInfoData, GetInfoErrors, GetInfoResponses, GetOwnerApprovalData, GetOwnerApprovalErrors, GetOwnerApprovalResponses, GetOwnerGrantRequestData, GetOwnerGrantRequestErrors, GetOwnerGrantRequestResponses, GetResponseData, GetResponseErrors, GetResponseResponses, ListApprovalsData, ListApprovalsErrors, ListApprovalsResponses, ListArtifactCommentsData, ListArtifactCommentsErrors, ListArtifactCommentsResponses, ListArtifactsData, ListArtifactsErrors, ListArtifactsResponses, ListArtifactVersionsData, ListArtifactVersionsErrors, ListArtifactVersionsResponses, ListBotGoalsData, ListBotGoalsErrors, ListBotGoalsResponses, ListBotReportsData, ListBotReportsErrors, ListBotReportsResponses, ListBotsData, ListBotsErrors, ListBotsResponses, ListChatItemsData, ListChatItemsErrors, ListChatItemsResponses, ListChatsData, ListChatsErrors, ListChatsResponses, ListConversationItemsData, ListConversationItemsErrors, ListConversationItemsResponses, ListConversationsData, ListConversationsErrors, ListConversationsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListModelsData, ListModelsErrors, ListModelsResponses, ListOwnerApprovalsData, ListOwnerApprovalsErrors, ListOwnerApprovalsResponses, ListOwnerArtifactCommentsData, ListOwnerArtifactCommentsErrors, ListOwnerArtifactCommentsResponses, ListOwnerArtifactsData, ListOwnerArtifactsErrors, ListOwnerArtifactsResponses, ListOwnerArtifactVersionsData, ListOwnerArtifactVersionsErrors, ListOwnerArtifactVersionsResponses, ListOwnerBotsData, ListOwnerBotsErrors, ListOwnerBotsResponses, ListOwnerGrantRequestsData, ListOwnerGrantRequestsErrors, ListOwnerGrantRequestsResponses, ListOwnerGrantsData, ListOwnerGrantsErrors, ListOwnerGrantsResponses, ListResponseInputItemsData, ListResponseInputItemsErrors, ListResponseInputItemsResponses, ResumeOwnerGrantData, ResumeOwnerGrantErrors, ResumeOwnerGrantResponses, RevokeOwnerGrantData, RevokeOwnerGrantErrors, RevokeOwnerGrantResponses, RunGithubCommandData, RunGithubCommandErrors, RunGithubCommandResponses, SearchKnowledgeData, SearchKnowledgeErrors, SearchKnowledgeResponses, UpdateArtifactData, UpdateArtifactErrors, UpdateArtifactResponses, UpdateConversationData, UpdateConversationErrors, UpdateConversationResponses, UpdateOwnerGrantData, UpdateOwnerGrantErrors, UpdateOwnerGrantResponses } from './types.gen.js';
+import type { CancelResponseData, CancelResponseErrors, CancelResponseResponses, CreateArtifactCommentData, CreateArtifactCommentErrors, CreateArtifactCommentResponses, CreateArtifactData, CreateArtifactErrors, CreateArtifactResponses, CreateBotWakeData, CreateBotWakeErrors, CreateBotWakeResponses, CreateConversationData, CreateConversationErrors, CreateConversationResponses, CreateEntryTokenData, CreateEntryTokenErrors, CreateEntryTokenResponses, CreateFileData, CreateFileErrors, CreateFileResponses, CreateNotificationData, CreateNotificationErrors, CreateNotificationResponses, CreateOwnerEntryGrantData, CreateOwnerEntryGrantErrors, CreateOwnerEntryGrantResponses, CreateResponseData, CreateResponseErrors, CreateResponseResponses, CreateScheduleData, CreateScheduleErrors, CreateScheduleResponses, DecideOwnerApprovalData, DecideOwnerApprovalErrors, DecideOwnerApprovalResponses, DecideOwnerGrantRequestData, DecideOwnerGrantRequestErrors, DecideOwnerGrantRequestResponses, DeleteArtifactData, DeleteArtifactErrors, DeleteArtifactResponses, DeleteConversationData, DeleteConversationErrors, DeleteConversationResponses, DeleteFileData, DeleteFileErrors, DeleteFileResponses, DeleteScheduleData, DeleteScheduleErrors, DeleteScheduleResponses, GetApprovalData, GetApprovalErrors, GetApprovalResponses, GetArtifactData, GetArtifactErrors, GetArtifactResponses, GetCapabilitiesData, GetCapabilitiesErrors, GetCapabilitiesResponses, GetChatStreamData, GetChatStreamErrors, GetChatStreamResponse, GetChatStreamResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetGrantData, GetGrantErrors, GetGrantResponses, GetInfoData, GetInfoErrors, GetInfoResponses, GetOwnerApprovalData, GetOwnerApprovalErrors, GetOwnerApprovalResponses, GetOwnerGrantRequestData, GetOwnerGrantRequestErrors, GetOwnerGrantRequestResponses, GetResponseData, GetResponseErrors, GetResponseResponses, ListApprovalsData, ListApprovalsErrors, ListApprovalsResponses, ListArtifactCommentsData, ListArtifactCommentsErrors, ListArtifactCommentsResponses, ListArtifactsData, ListArtifactsErrors, ListArtifactsResponses, ListArtifactVersionsData, ListArtifactVersionsErrors, ListArtifactVersionsResponses, ListBotGoalsData, ListBotGoalsErrors, ListBotGoalsResponses, ListBotReportsData, ListBotReportsErrors, ListBotReportsResponses, ListBotsData, ListBotsErrors, ListBotsResponses, ListChatItemsData, ListChatItemsErrors, ListChatItemsResponses, ListChatsData, ListChatsErrors, ListChatsResponses, ListConversationItemsData, ListConversationItemsErrors, ListConversationItemsResponses, ListConversationsData, ListConversationsErrors, ListConversationsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListModelsData, ListModelsErrors, ListModelsResponses, ListOwnerApprovalsData, ListOwnerApprovalsErrors, ListOwnerApprovalsResponses, ListOwnerArtifactCommentsData, ListOwnerArtifactCommentsErrors, ListOwnerArtifactCommentsResponses, ListOwnerArtifactsData, ListOwnerArtifactsErrors, ListOwnerArtifactsResponses, ListOwnerArtifactVersionsData, ListOwnerArtifactVersionsErrors, ListOwnerArtifactVersionsResponses, ListOwnerBotsData, ListOwnerBotsErrors, ListOwnerBotsResponses, ListOwnerGrantRequestsData, ListOwnerGrantRequestsErrors, ListOwnerGrantRequestsResponses, ListOwnerGrantsData, ListOwnerGrantsErrors, ListOwnerGrantsResponses, ListResponseInputItemsData, ListResponseInputItemsErrors, ListResponseInputItemsResponses, ListSchedulesData, ListSchedulesErrors, ListSchedulesResponses, ResumeOwnerGrantData, ResumeOwnerGrantErrors, ResumeOwnerGrantResponses, RevokeOwnerGrantData, RevokeOwnerGrantErrors, RevokeOwnerGrantResponses, RunGithubCommandData, RunGithubCommandErrors, RunGithubCommandResponses, RunScheduleData, RunScheduleErrors, RunScheduleResponses, SearchKnowledgeData, SearchKnowledgeErrors, SearchKnowledgeResponses, UpdateArtifactData, UpdateArtifactErrors, UpdateArtifactResponses, UpdateConversationData, UpdateConversationErrors, UpdateConversationResponses, UpdateOwnerGrantData, UpdateOwnerGrantErrors, UpdateOwnerGrantResponses, UpdateScheduleData, UpdateScheduleErrors, UpdateScheduleResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -852,6 +852,109 @@ export const resumeOwnerGrant = <ThrowOnError extends boolean = false>(options: 
             type: 'http'
         }],
     url: '/v1/crew/owner/grants/{grant_id}/resume',
+    ...options
+});
+
+/**
+ * List this grant's schedules
+ *
+ * Proposed, 2026-12-16. The machine owner may call it, and so may a delegated credential whose grant holds the entitlement schedules.manage and the scope schedules:manage; without the entitlement it is 403 entitlement_required, and with it but without the scope 403 insufficient_scope. Each caller reaches only its own schedules: an app those of its grant, the owner those the owner made through this API. Any other id, a job made on the dashboard's Schedule page included, is 404 not_found. A schedule is a job of the gateway's cron store, which the Schedule page shows; the owner can pause or delete an app's schedule there. The X-Crew-Quota-* headers are not served yet. (1) Newest first, paged with after and limit (1 to 100, default 20). (2) status is paused while the schedule is paused, and an at schedule reads paused once it has run; next_run_at is null while paused. (3) last_run is null before the first run; its response is the resp_ id the run is kept under, which GET /v1/responses/{id} reads; it is left out when the run could not be kept. last_run.status is ok when the turn completed and error otherwise; skipped_quota is not served, because per-grant quota is not built.
+ */
+export const listSchedules = <ThrowOnError extends boolean = false>(options?: Options<ListSchedulesData, ThrowOnError>): RequestResult<ListSchedulesResponses, ListSchedulesErrors, ThrowOnError> => (options?.client ?? client).get<ListSchedulesResponses, ListSchedulesErrors, ThrowOnError>({
+    security: [{
+            key: 'delegatedCredential',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            key: 'firstPartySession',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/v1/crew/schedules',
+    ...options
+});
+
+/**
+ * Create a schedule
+ *
+ * Each run spends credits against the same grant quota; when quota is short the run is skipped and last_run.status=skipped_quota. Proposed, 2026-12-16. The machine owner may call it, and so may a delegated credential whose grant holds the entitlement schedules.manage and the scope schedules:manage; without the entitlement it is 403 entitlement_required, and with it but without the scope 403 insufficient_scope. Each caller reaches only its own schedules: an app those of its grant, the owner those the owner made through this API. Any other id, a job made on the dashboard's Schedule page included, is 404 not_found. A schedule is a job of the gateway's cron store, which the Schedule page shows; the owner can pause or delete an app's schedule there. The X-Crew-Quota-* headers are not served yet. (1) model follows POST /v1/responses: an app names a Bot its grant may run a turn with, which needs bots:chat (else 403 insufficient_scope; any other name is 404 model_not_found); the owner names any model GET /v1/models lists. It is judged again at every run. (2) A body field the request does not name, an empty name, model or message, a schedule that is not exactly one of every_secs (60 or more), cron (five fields) and at (a future time), a timezone that is not an IANA zone, a message POST /v1/responses would refuse, and a conversation that is not one of the caller's own are 400 invalid_request with param naming the field. (3) Proposal, with no measured data: an app's grant keeps at most 20 schedules; past it the answer is 403 schedule_limit_reached and nothing is written. It bounds the turns an app can start unattended while per-grant quota is not built. The owner has no such limit. (4) Each run is one turn as POST /v1/responses runs it for the same caller: an app's turn runs on a session of its grant, every tool call waits for the owner and the Bot's memory is used as the grant's memory setting says. A run continues the conversation named here, or starts a new one each time. While the grant is paused a run is skipped; once it has ended, or no longer holds the scope, the entitlement or the Bot, a run fails. A revoke deletes the grant's schedules, and a grant that ended another way loses each schedule at its next run. Two creates at once cannot both take the last place. (5) Idempotency-Key is honoured.
+ */
+export const createSchedule = <ThrowOnError extends boolean = false>(options: Options<CreateScheduleData, ThrowOnError>): RequestResult<CreateScheduleResponses, CreateScheduleErrors, ThrowOnError> => (options.client ?? client).post<CreateScheduleResponses, CreateScheduleErrors, ThrowOnError>({
+    security: [{
+            key: 'delegatedCredential',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            key: 'firstPartySession',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/v1/crew/schedules',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a schedule
+ *
+ * Proposed, 2026-12-16. The machine owner may call it, and so may a delegated credential whose grant holds the entitlement schedules.manage and the scope schedules:manage; without the entitlement it is 403 entitlement_required, and with it but without the scope 403 insufficient_scope. Each caller reaches only its own schedules: an app those of its grant, the owner those the owner made through this API. Any other id, a job made on the dashboard's Schedule page included, is 404 not_found. A schedule is a job of the gateway's cron store, which the Schedule page shows; the owner can pause or delete an app's schedule there. The X-Crew-Quota-* headers are not served yet. (1) The answer is the Deleted object with object schedule.
+ */
+export const deleteSchedule = <ThrowOnError extends boolean = false>(options: Options<DeleteScheduleData, ThrowOnError>): RequestResult<DeleteScheduleResponses, DeleteScheduleErrors, ThrowOnError> => (options.client ?? client).delete<DeleteScheduleResponses, DeleteScheduleErrors, ThrowOnError>({
+    security: [{
+            key: 'delegatedCredential',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            key: 'firstPartySession',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/v1/crew/schedules/{schedule_id}',
+    ...options
+});
+
+/**
+ * Change, pause or resume
+ *
+ * Proposed, 2026-12-16. The machine owner may call it, and so may a delegated credential whose grant holds the entitlement schedules.manage and the scope schedules:manage; without the entitlement it is 403 entitlement_required, and with it but without the scope 403 insufficient_scope. Each caller reaches only its own schedules: an app those of its grant, the owner those the owner made through this API. Any other id, a job made on the dashboard's Schedule page included, is 404 not_found. A schedule is a job of the gateway's cron store, which the Schedule page shows; the owner can pause or delete an app's schedule there. The X-Crew-Quota-* headers are not served yet. (1) name, message, schedule and status; at least one. A schedule replaces every_secs or cron; at cannot be set here (400 invalid_request, param schedule.at): delete the schedule and create a new one. A schedule without timezone keeps the one it had. (2) status paused pauses the schedule and active resumes it.
+ */
+export const updateSchedule = <ThrowOnError extends boolean = false>(options: Options<UpdateScheduleData, ThrowOnError>): RequestResult<UpdateScheduleResponses, UpdateScheduleErrors, ThrowOnError> => (options.client ?? client).patch<UpdateScheduleResponses, UpdateScheduleErrors, ThrowOnError>({
+    security: [{
+            key: 'delegatedCredential',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            key: 'firstPartySession',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/v1/crew/schedules/{schedule_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Trigger once now
+ *
+ * Spends credits against the grant quota; a retry with the same Idempotency-Key is not charged again. Proposed, 2026-12-16. The machine owner may call it, and so may a delegated credential whose grant holds the entitlement schedules.manage and the scope schedules:manage; without the entitlement it is 403 entitlement_required, and with it but without the scope 403 insufficient_scope. Each caller reaches only its own schedules: an app those of its grant, the owner those the owner made through this API. Any other id, a job made on the dashboard's Schedule page included, is 404 not_found. A schedule is a job of the gateway's cron store, which the Schedule page shows; the owner can pause or delete an app's schedule there. The X-Crew-Quota-* headers are not served yet. (1) The response id is drawn before the run starts and reads 404 until its turn starts; a run refused before its turn starts, by the grant or by a gate of the gateway, is kept as a failed Response under that id. (2) While the schedule is running, or an earlier run has not reached its turn, the answer is 409 schedule_running. A model the grant may no longer run is 404 model_not_found. (3) A paused schedule runs too. (4) Idempotency-Key is honoured: a retry with the same key answers the first run and starts none. Spending against a quota is not served yet.
+ */
+export const runSchedule = <ThrowOnError extends boolean = false>(options: Options<RunScheduleData, ThrowOnError>): RequestResult<RunScheduleResponses, RunScheduleErrors, ThrowOnError> => (options.client ?? client).post<RunScheduleResponses, RunScheduleErrors, ThrowOnError>({
+    security: [{
+            key: 'delegatedCredential',
+            scheme: 'bearer',
+            type: 'http'
+        }, {
+            key: 'firstPartySession',
+            scheme: 'bearer',
+            type: 'http'
+        }],
+    url: '/v1/crew/schedules/{schedule_id}/run',
     ...options
 });
 

@@ -720,6 +720,11 @@ On a Crew API path (every `/v1/` path except the frozen `POST /v1/chat/completio
      an image or a text file for its own grant and delete one its own grant uploaded,
      for a credential that holds `responses:write`, any other file being
      `404 not_found`, and
+     the five schedule routes, `GET` and `POST /v1/crew/schedules`, `PATCH` and
+     `DELETE /v1/crew/schedules/{schedule_id}` and its `/run` (`crew_api_schedules`),
+     which list, create, change, delete and run the schedules of its own grant for a
+     credential that holds the entitlement `schedules.manage` and the scope
+     `schedules:manage`, and
      `POST /v1/crew/artifacts`, `GET /v1/crew/artifacts` and
      `GET /v1/crew/artifacts/{artifact_id}` (`crew_api_artifacts`), which create,
      list and read the artifacts of its own grant for a credential that holds

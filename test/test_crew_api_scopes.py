@@ -209,8 +209,16 @@ KNOWLEDGE = ("POST", "/v1/crew/knowledge/search")
 #: The route a local grant reaches only with ``notifications.send``
 #: (crew_api_notifications).
 NOTIFICATIONS = ("POST", "/v1/crew/notifications")
+#: The routes a local grant reaches only with ``schedules.manage`` (crew_api_schedules).
+SCHEDULES = {
+    ("GET", "/v1/crew/schedules"),
+    ("POST", "/v1/crew/schedules"),
+    ("PATCH", "/v1/crew/schedules/{schedule_id}"),
+    ("DELETE", "/v1/crew/schedules/{schedule_id}"),
+    ("POST", "/v1/crew/schedules/{schedule_id}/run"),
+}
 #: The served routes the ``ALL_SCOPES`` grant is refused ``entitlement_required`` on.
-NEEDS_ENTITLEMENT = {INSTALLED_ONLY, KNOWLEDGE, NOTIFICATIONS}
+NEEDS_ENTITLEMENT = {INSTALLED_ONLY, KNOWLEDGE, NOTIFICATIONS, *SCHEDULES}
 
 
 def test_the_routes_that_serve_an_app_credential() -> None:
@@ -251,11 +259,12 @@ def test_the_routes_that_serve_an_app_credential() -> None:
         NOTIFICATIONS,
         ("POST", "/v1/files"),
         ("DELETE", "/v1/files/{file_id}"),
+        *SCHEDULES,
     }
     # A served route needs no entitlement, except one an installed App's grant alone
-    # holds and the knowledge search's and notification send's, which local
-    # authorization gives.
-    local = {"knowledge.read", "notifications.send"}
+    # holds and the knowledge search's, notification send's and schedules', which
+    # local authorization gives.
+    local = {"knowledge.read", "notifications.send", "schedules.manage"}
     for key in crew_api_auth.APP_SERVED_ROUTES:
         assert ROUTES[key].api_tier == PUBLIC
         assert set(ROUTES[key].entitlements) <= {*INSTALLED_ONLY_SCOPES.values(), *local}

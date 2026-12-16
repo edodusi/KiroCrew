@@ -181,6 +181,53 @@ async def _init_cron(self: GatewayOrchestrator, *, arm: bool = True) -> None:
             job.set_run_result(redact(outcome))
             return outcome
 
+        # A Crew API schedule runs as that API's own turn, for the caller it was made
+        # for (``dashboard.crew_api_schedule_runs``), after the same gates as above.
+        from kiro_crew.dashboard import crew_api_schedule_runs
+
+        if crew_api_schedule_runs.is_schedule_job(job):
+            gate_reason, gate_starved = await _await_cron_fire_time_gate(
+                job, tool_name="cron_message_dispatch", tool_kind="cron_message"
+            )
+            if gate_starved:
+                job.run_skipped = True
+                return None
+            if gate_reason:
+                import time
+
+                job.crew_api_response = ""
+                job.crew_api_run_at = time.time()
+                job.last_status = "error"
+                job.last_error = redact(gate_reason)
+                job.fire_time_denied = True
+                try:
+                    sel().log_tool_invocation(
+                        session_key=f"cron:{job.id}",
+                        tool_name="cron_message_dispatch",
+                        tool_kind="cron_message",
+                        outcome="denied",
+                    )
+                except Exception:
+                    logger.debug(
+                        "SEL logging failed in Crew API schedule fire-time deny path",
+                        exc_info=True,
+                    )
+                await self._alert_cron_failure(job, gate_reason, denied=True)
+                return None
+            if await _awaits_host_sign_in(job):
+                job.run_skipped = True
+                job.quiet_run = True
+                return None
+            from kiro_crew import bot_pause
+
+            if await _skips_for_paused_bot(job, live.snapshot() or getattr(self, "_cfg", None)):
+                job.fire_time_denied = True
+                job.run_skipped = True
+                job.set_run_result(bot_pause.PAUSED_SKIP)
+                return bot_pause.PAUSED_SKIP
+            ran = await crew_api_schedule_runs.fire(self.dashboard_state, job)
+            return None if ran is None else redact(ran)
+
         cap = await self._cron_capture(job)
 
         # ── A paused Bot's own schedule skips ──

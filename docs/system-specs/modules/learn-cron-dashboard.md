@@ -1786,6 +1786,21 @@ configuration before it is useful). The contract, end to end:
   the retry tick, and any first load, take the newly-enabled branch, whose
   enable registers the manifest crons fresh as before and removes nothing.
 
+### Crew API schedules (`crew_api_conversation`, `crew_api_response`)
+
+A schedule made through the Crew API (`/v1/crew/schedules`, `dashboard/crew_api_schedules.py`)
+is an ordinary cron job: the same store, timer, pause, history and timeout. Its
+`created_by` is `crew-api:<grant id>` for an app and `crew-api:owner` for the machine owner,
+written by the gateway from the verified credential, and its `agent_id` is the model it runs.
+The gateway's cron callback hands such a job (`crew_api_schedule_runs.is_schedule_job`: that
+tag, and no script or command) to `crew_api_schedule_runs.fire`, beside the goal check-in
+branch: after the same fire-time gate, the host sign-in wait and the paused-Bot skip, it runs
+one `POST /v1/responses` turn for that caller and keeps it as a `Response`. Two fields belong
+to these jobs alone. `crew_api_conversation` is the `conv_` id each run continues (`""`: a new
+conversation each run); only the create sets it. `crew_api_response` is the `resp_` id of the
+last run that was kept; only the run path writes it, and `apply_run_record` copies it with
+the run's other results. Both are written to the record only when set.
+
 ### App-manifest cron re-sync (`app_manifest_digest`)
 
 So that a changed `app.json` cron field reaches a machine that already has the

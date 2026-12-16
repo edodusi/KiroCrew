@@ -332,6 +332,15 @@ class CronJob:
     # CLI update forwards the key, so a hand edit cannot forge "already applied"
     # and make the next manifest change skip the job.
     app_manifest_digest: str = ""
+    # A Crew API schedule's (``created_by`` ``crew-api:``, ``crew_api_schedules``):
+    # the ``conv_`` id each run continues, ``""`` for a new conversation each run.
+    # Create-only: no update path forwards it.
+    crew_api_conversation: str = ""
+    # The ``resp_`` id of the Crew API schedule's last run. Only its run path writes it.
+    crew_api_response: str = ""
+    # The last Crew API outcome's time, 0 for none. Only its run path writes it;
+    # no update path forwards it, and scheduler skips leave it unchanged.
+    crew_api_run_at: float = 0.0
     silent: bool = False  # suppress auto-delivery; agent sends via send_message
     # The caption a result post in Slack or a chat channel starts with, used as
     # written in place of the default ``Cron: <name>`` line: ``None`` keeps that
