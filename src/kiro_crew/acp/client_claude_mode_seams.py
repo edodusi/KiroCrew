@@ -186,32 +186,55 @@ async def ensure_ready(self: ClaudeAcpClient) -> None:
         try:
             await _client_start.ensure_ready(self)
         except AcpError as exc:
-            if not _start_again_with_project_rules_loaded(self, exc):
+            if not await _start_again_after_stdin_refusal(self, exc):
                 raise
             await _client_start.ensure_ready(self)
     await self._restore_claude_asking_mode_if_due()
 
 
-def _start_again_with_project_rules_loaded(client: ClaudeAcpClient, exc: AcpError) -> bool:
+async def _start_again_after_stdin_refusal(client: ClaudeAcpClient, exc: AcpError) -> bool:
     """Whether a start Claude Code refused for stdin settings gets one more try.
 
     claude-agent-acp sends settings past the argv budget over stdin, and Claude Code
     refuses that beside a launcher's own ``--settings``. When the project's rules
     alone put the exclusion past the budget, the next start declines it
     (``_exclude_foreign_local_settings``): the folder's files load as they are and
-    the settings fit the command line. Any other failure, or a second refusal, is
-    raised as it is.
+    the settings fit the command line. When Crew's own seed, carried inline for a
+    held repository-root file, put them past it, the next start carries Crew's own
+    file asks in their short form, which covers the same paths, when that fits
+    (``_claude_session_meta``) and the Claude Code it runs is one measured to read a
+    path rule that way (``_claude_code_covers_paths_below_rules``, read off the loop).
+    Any other failure, a Claude Code that is older or whose release cannot be read, or
+    a second refusal, is raised as it is.
     """
     from kiro_crew.acp.client_turn_control import _CLAUDE_SETTINGS_FLAG_CONFLICT
 
-    if client._claude_stdin_settings_refused or not client._claude_rules_past_budget:
+    if client._claude_stdin_settings_refused or not (
+        client._claude_rules_past_budget or client._claude_held_settings_past_budget
+    ):
         return False
     if _CLAUDE_SETTINGS_FLAG_CONFLICT not in str(exc):
         return False
+    if not client._claude_rules_past_budget:
+        from kiro_crew.acp.claude_code_release import _claude_code_covers_paths_below_rules
+
+        if not await asyncio.to_thread(_claude_code_covers_paths_below_rules, client):
+            logger.warning(
+                "Claude Code refused the settings sent over stdin beside its launcher's own "
+                "--settings, and its release is not one whose path rules are known to "
+                "cover everything below the path, so Crew's ask rules are not shortened "
+                "and the session does not start"
+            )
+            return False
     client._claude_stdin_settings_refused = True
+    retry = (
+        "the folder's .claude settings files loaded as they are"
+        if client._claude_rules_past_budget
+        else "Crew's own file asks in their short form"
+    )
     logger.warning(
         "Claude Code refused the settings sent over stdin beside its launcher's own "
-        "--settings; starting again with the folder's .claude settings files loaded "
-        "as they are"
+        "--settings; starting again with %s",
+        retry,
     )
     return True
