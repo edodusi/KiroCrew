@@ -1273,14 +1273,16 @@ def _spec_command_granted(call: ToolCall, names: tuple[str, ...]) -> bool:
     by :mod:`kiro_crew.platform.allowed_commands`, which accepts only the syntax
     both engines read alike and matches it in linear time; any other grants nothing.
     Every file a redirect opens must pass Crew's floors
-    (:func:`kiro_crew.platform.redirect_floor.redirects_clear`).
+    (:func:`kiro_crew.platform.redirect_floor.redirects_clear`), and one that names a
+    share the read-only row would leave to the card (:func:`share_read_asks`) keeps
+    the prompt.
     """
     if not call.spec_granted_commands or "execute_bash" not in names or not call.is_shell:
         return False
     from kiro_crew.platform.redirect_floor import redirects_clear
 
     return _command_matches_any(call.command, call.spec_granted_commands) and redirects_clear(
-        call.command, call.spec_write_cwd
+        call.command, call.spec_write_cwd, lambda target: share_read_asks(call, target)
     )
 
 
