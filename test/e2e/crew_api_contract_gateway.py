@@ -34,6 +34,7 @@ from e2e.crew_api_contract_spec import (
     Case,
     Operation,
     Reply,
+    multipart_body,
 )
 
 from kiro_crew.testing.wait import FALLBACK_TIMEOUT_SECS, wait_until
@@ -129,14 +130,18 @@ class Gateway:
         """The gateway's data home: its own throwaway ``KIROCREW_HOME``."""
         return Path(self._handle.home)
 
-    def owner_as_dashboard(self, method: str, target: str) -> Reply:
+    def owner_as_dashboard(self, method: str, target: str, payload: Any = None) -> Reply:
         """A call as the owner's dashboard page makes it: the session in the session cookie.
 
         ``/api/*`` routes read no ``Authorization`` header, so a read compared across
         an ``/api/*`` route and a Crew API route goes through the cookie on this side.
+        A *payload* is sent as the JSON body.
         """
         headers = {"Cookie": f"mc_token_{self._handle.port}={self._owner}", "Origin": self.origin}
-        return self._http(method, target, headers=headers)
+        if payload is None:
+            return self._http(method, target, headers=headers)
+        headers["Content-Type"] = "application/json"
+        return self._http(method, target, headers=headers, body=json.dumps(payload).encode())
 
     def owner_call(self, method: str, target: str, payload: Any = None) -> Reply:
         """A Crew API call as the owner, with the owner's session as its bearer token."""
@@ -431,6 +436,23 @@ class Gateway:
         )
         return str(json.loads(made.body)["id"])
 
+    def owner_file(self) -> str:
+        """The id of a text file the owner uploaded."""
+        content_type, body = multipart_body(
+            {"purpose": "user_data", "file": ("notes.txt", b"contract notes", "text/plain")}
+        )
+        made = self._must(
+            self._http(
+                "POST",
+                "/v1/files",
+                headers={"Authorization": f"Bearer {self._owner}", "Content-Type": content_type},
+                body=body,
+            ),
+            201,
+            "POST /v1/files",
+        )
+        return str(json.loads(made.body)["id"])
+
     def conversation_with_a_turn(self) -> str:
         """The id of a conversation the owner ran one turn in."""
         ran = self._must(
@@ -607,7 +629,9 @@ class Gateway:
         if credential is not None:
             headers["Authorization"] = f"Bearer {credential}"
         body = None
-        if case.json is not NO_BODY:
+        if case.multipart is not None:
+            headers["Content-Type"], body = multipart_body(case.multipart)
+        elif case.json is not NO_BODY:
             payload = case.json(self) if callable(case.json) else case.json
             body = json.dumps(payload).encode()
             headers["Content-Type"] = JSON

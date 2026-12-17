@@ -40,6 +40,7 @@ if TYPE_CHECKING:
         is_read_only_bash,
         logger,
         name_grant,
+        reads_unfamiliar_share,
         redact,
         redact_credentials,
         redact_exfiltration_urls,
@@ -208,10 +209,16 @@ def _interactive_approval(
         # the parent session (a sub-agent of the Bot's worker). No shortcut below
         # approves it; only the person's prompt at the end can.
         from kiro_crew import mate_held_rules
+        from kiro_crew.subagent_backend_guards import BackendGuardHold
 
-        _held_call = mate_held_rules.call_is_held() or bool(
-            await asyncio.to_thread(mate_held_rules.held_for, event, session_key=parent_session_key)
-        )
+        # The limits it is held under. When only guard holds are marked, the Bot's
+        # own are read too, so the audit row below can tell the two apart.
+        _held_limits = mate_held_rules.current_held()
+        if all(isinstance(limit, BackendGuardHold) for limit in _held_limits):
+            _held_limits += await asyncio.to_thread(
+                mate_held_rules.held_for, event, session_key=parent_session_key
+            )
+        _held_call = bool(_held_limits)
         # A call only a person may approve (``person_ask``: an LTS organisation's
         # ``ask`` on a KAS web call, the AWS access tool, a Kiro Agent plan handoff):
         # only the person's prompt may answer it, as for a held Bot limit.
@@ -380,10 +387,18 @@ def _interactive_approval(
                 getattr(event, "is_shell", False)
                 and (not is_read_only_bash(_shell_command) or command_invokes_git(_shell_command))
             )
+            # Nor is a Windows read of a share the tool gate asks for.
+            _reads_share = await asyncio.to_thread(
+                reads_unfamiliar_share,
+                _shell_command if getattr(event, "is_shell", False) else None,
+                getattr(event, "raw_tool_params", None),
+                project_dir=getattr(event, "session_cwd", "") or "",
+            )
             approve = self._approval_mode == "yolo" or (
                 self._approval_mode == "reads"
                 and not _child_lf
                 and not _reads_git
+                and not _reads_share
                 and _is_read_only_tool(event.title or "")
             )
             if approve and self._approval_mode == "reads":
@@ -472,11 +487,14 @@ def _interactive_approval(
                 # here like any other (``_slot_is_trusted``): it covers the
                 # worker's spawn_run and its subagents' tools.
                 if _ps_trusted and _held_call and not _trust_grant_eligible:
-                    # Slot IS trusted; a limit the Bot's move could not apply
-                    # is what blocks the auto-approve, so the audit names it.
+                    # Slot IS trusted; a limit the Bot's move could not apply, or
+                    # a backend guard hold, blocks the auto-approve, so the audit
+                    # names which.
                     _sel_log(
                         caller=f"slot:{_parent_slot_key}",
-                        operation=f"{source}.{person_ask.held_audit_reason(_person_term)}",
+                        operation=(
+                            f"{source}.{person_ask.held_audit_reason(_person_term, _held_limits)}"
+                        ),
                         outcome="not_auto_approved",
                         resources=_safe_title,
                     )
@@ -654,6 +672,7 @@ def _interactive_approval(
                             tool_purpose=event.tool_purpose,
                             slot=prompt_slot,
                             is_background=is_background,
+                            requester=requester,
                             **_person_only,
                         )
                     )
@@ -748,6 +767,7 @@ def _interactive_approval(
                 tool_purpose=event.tool_purpose,
                 slot=prompt_slot,
                 is_background=is_background,
+                requester=requester,
                 **_person_only,
                 on_host_decision=(
                     None
