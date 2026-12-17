@@ -545,6 +545,9 @@ class TestChannelSessionPrompt:
         assert essentials_template("kirocrew-mate-worker", "c1") == ""
         assert essentials_template("kirocrew-mate-worker", "dashboard:w9") == "kirocrew-mate-worker"
         assert essentials_template("", None) == "kirocrew"
+        # Turned off, a channel session left on disk reads the worker's template again.
+        monkeypatch.setattr(bot_messaging, "preview_on", lambda cfg=None: False)
+        assert essentials_template("kirocrew-mate-worker", "dashboard:c1") == "kirocrew-mate-worker"
 
 
 class TestNeverOpenedBot:

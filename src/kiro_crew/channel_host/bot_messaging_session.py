@@ -120,6 +120,10 @@ def essentials_template(agent: str | None, session_key: str | None) -> str:
     if not session_key:
         return default
     try:
+        # With bot messaging off a channel session is a worker again
+        # (``channel_session_spec``), so it reads the worker's template too.
+        if not _enabled():
+            return default
         return "" if bot_messaging.route_of(_state_root(), session_key) else default
     except Exception:  # noqa: BLE001 - an unreadable route keeps the default
         return default
