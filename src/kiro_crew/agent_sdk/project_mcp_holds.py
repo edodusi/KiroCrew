@@ -406,6 +406,7 @@ async def hold_session_params(
     params: dict[str, Any],
     *,
     agent_version: str | None = None,
+    settings_over_stdin: bool = False,
 ) -> dict[str, Any]:
     """Hold project servers in direct-client sessions, model probes and parking loads.
 
@@ -414,7 +415,8 @@ async def hold_session_params(
     File reads and stub construction stay off-loop. On the Claude backend the same
     step also gives a request with no ``settingSources`` the folder's settings hold
     (:mod:`kiro_crew.acp.claude_aux_settings`); *agent_version* is the adapter's
-    version, when the caller has one.
+    version, when the caller has one. *settings_over_stdin* is how the caller's own
+    envelope sent its settings, which settings this hold adds follow.
     """
     import asyncio
 
@@ -427,17 +429,21 @@ async def hold_session_params(
     if backend not in ACP_BACKENDS_SEED_LOCAL_SETTINGS:
         return await asyncio.to_thread(_apply_session_hold, backend, agent, params)
     return await asyncio.to_thread(
-        _apply_claude_session_hold, backend, agent, params, agent_version
+        _apply_claude_session_hold, backend, agent, params, agent_version, settings_over_stdin
     )
 
 
 def _apply_claude_session_hold(
-    backend: str, agent: str | None, params: dict[str, Any], agent_version: str | None
+    backend: str,
+    agent: str | None,
+    params: dict[str, Any],
+    agent_version: str | None,
+    settings_over_stdin: bool = False,
 ) -> dict[str, Any]:
     """The project-server hold, then the settings hold of a bare request. Blocking."""
     from kiro_crew.acp.claude_aux_settings import aux_claude_settings
 
-    held = _apply_session_hold(backend, agent, params)
+    held = _apply_session_hold(backend, agent, params, settings_over_stdin=settings_over_stdin)
     return aux_claude_settings(backend, held, agent_version=agent_version)
 
 
@@ -448,8 +454,12 @@ def _apply_session_hold(
     *,
     direct: bool = True,
     registered_agents: list[dict[str, Any]] | None = None,
+    settings_over_stdin: bool = False,
 ) -> dict[str, Any]:
-    """Build both session envelopes through the same per-server hold path. Blocking."""
+    """Build both session envelopes through the same per-server hold path. Blocking.
+
+    *settings_over_stdin* is how the caller's envelope sent its settings; settings
+    this hold adds follow it (``name_settings_delivery``)."""
     work_dir = params["cwd"]
     notice = unsendable_project_server(backend, agent, work_dir)
     options = ((params.get("_meta") or {}).get("claudeCode") or {}).get("options") or {}
@@ -493,9 +503,10 @@ def _apply_session_hold(
     if not (hold.pending or hold.unreadable):
         return params
     if "settings" in options:
-        # A probe or a parking load builds no session envelope of its own, so the
-        # settings this hold sends name their delivery here.
+        # The settings this hold adds name their delivery again, as the caller's
+        # envelope did. A probe or a parking load builds none, so theirs go in the
+        # flag, as on every release before.
         from kiro_crew.acp.harness.claude import name_settings_delivery
 
-        name_settings_delivery(options)
+        name_settings_delivery(options, over_stdin=settings_over_stdin)
     return {**params, "_meta": {**meta, "claudeCode": {**claude, "options": options}}}

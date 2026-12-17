@@ -252,15 +252,16 @@ share one file. The exclusion path's inline settings carry them with the rest of
 payload, and the session envelope adds them to a session whose seed Crew does not
 govern (declined, refused or not shared) that mounts file tools; on an adapter below
 `CLAUDE_ACP_SETTING_SOURCES_MIN_VERSION`, which may ignore the envelope, such a session
-gets none, as with the scheduler rules. Both copies ride the command line: the SDK
-passes `settings` to the CLI as one argument, which Linux caps at 128 KiB and Windows
-caps, with the rest of the line, at 32,767 characters. Settings past
+gets none, as with the scheduler rules. In the flag (an adapter below 0.114.0, or
+after a stdin refusal, below) both copies ride the command line: the SDK passes
+`settings` to the CLI as one argument, which Linux caps at 128 KiB and Windows caps,
+with the rest of the line, at 32,767 characters. Settings past
 `_CLAUDE_CREDENTIAL_ASK_ARGV_BUDGET` go without Crew's copy of these rules, with a
 warning, so the spawn does not fail with `E2BIG`. The budget counts the bytes the frame
 sends: a lone surrogate, such as a held project server name Kiro Crew cannot pass on,
 counts as the U+FFFD written in its place, so measuring it never stops a start before the
 bad-name refusal or the whole-file hold decides it. On Windows the rule set is larger
-than that budget, so there only a seed Crew governs carries them. Another open Crew
+than that budget, so there, in the flag, only a seed Crew governs carries them. Another open Crew
 session's seed that the exclusion leaves out, recorded in this data home, carries the
 same rules; those equal to the session's own count as Crew's copy, not the project's
 (`_project_settings_restrictions_for`), both for the budget and for the pre-prompt
@@ -321,18 +322,43 @@ requested-`auto` session carries none of its own, so its classifier decides as b
 pinned by `test/test_claude_gate_ask_rules.py`. `Read`, `Glob`, `Grep` and an MCP tool an
 allow rule names still run unasked, as described below.
 
-**The envelope names the flag as the delivery.** Every session envelope sends
-`settingsDelivery: "argv"` (`harness.claude.name_settings_delivery`), so the SDK passes
-`settings` in the CLI's `--settings` flag on every adapter release, the delivery the
-budget above is sized for. claude-agent-acp 0.114.0 otherwise sends them in the SDK's
-initialize request over stdin and starts the CLI with `--initialize-fields=settings`,
-which Claude Code refuses beside a `--settings` flag ("--initialize-fields=settings
-cannot be used with --settings."). A launcher that `CLAUDE_CODE_EXECUTABLE` names and
-that adds its own `--settings` then fails every session at startup. The adapter spreads
-the client's options over its own choice (its `cliDelivery` function, which both its v1
-and v2 agents read). 0.113.0 chooses that request only for the CLI it ships and the flag
-for one `CLAUDE_CODE_EXECUTABLE` names. The SDK that 0.107.x ships reads no such option
-and uses the flag, so the key changes nothing there.
+**Settings go over stdin, and in the flag only after a refusal.** On claude-agent-acp
+0.114.0 and newer (`harness.claude.CLAUDE_ACP_STDIN_SETTINGS_MIN_VERSION`) an envelope
+leaves `settingsDelivery` out (`harness.claude.name_settings_delivery`), so the adapter's
+own choice stands: the SDK's initialize request over stdin, which starts the CLI with
+`--initialize-fields=settings` and has no argument-length limit. The version is the
+session's handshake once read, before it the one its launch read off disk
+(`client_claude_session._claude_adapter_version`). Over stdin the argv budget below does
+not apply: Crew's credential-path and write-protected ask rules ride whatever the
+settings' size (`_claude_settings_fit`), so they are no longer left out of a long
+envelope or, on Windows, out of every envelope Crew's seed does not govern. Two CLIs
+refuse that start: a launcher that `CLAUDE_CODE_EXECUTABLE` names and that adds its own
+`--settings` ("--initialize-fields=settings cannot be used with --settings.", #45881),
+and a Claude Code older than 2.1.328 ("unknown option '--initialize-fields=settings'",
+which claude-agent-acp 0.115.0 reports as that CLI being too old). On either refusal
+of a start that sent its settings over stdin (`_claude_sent_settings_over_stdin`, recorded
+with the envelope), the Claude client's `ensure_ready` starts once more
+(`client_claude_mode_seams._start_again_with_settings_in_flag`), and from then on this
+gateway sends `settingsDelivery: "argv"` (`harness.claude.record_stdin_settings_refusal`),
+so the SDK passes `settings` in the CLI's `--settings` flag as every release did
+before, within the budget. The adapter spreads the client's options over its own
+choice (its `cliDelivery` function, which both its v1 and v2 agents read). On an
+adapter below 0.114.0, or one whose version is not known, every envelope names the
+flag as before: 0.113.0 puts settings in the flag for a CLI that
+`CLAUDE_CODE_EXECUTABLE` names whatever the client asks, and the SDK that 0.107.x
+ships has no stdin delivery. A Claude Code older than 2.1.326 cannot take MCP servers
+over stdin either, which the flag does not change; its second start fails the same way
+and the adapter's message names the update. claude-agent-acp's own
+`claude auth status --json` probe still passes the session's settings in `--settings`
+(`auth-status-reporter.js`); a failure there only leaves the reported sign-in stale.
+Only the per-session client starts again (`_claude_restarts_on_stdin_refusal`), so only
+it sends settings over stdin (`client_claude_session._claude_settings_over_stdin`). A
+session on the shared runtime (the chat runtime sharing preview, off by default) keeps
+the flag and the budget, as do a model probe and a parking load. The project MCP hold
+that adds `disabledMcpjsonServers` to a session's request follows the envelope's
+delivery (`hold_session_params(settings_over_stdin=...)`).
+
+In the flag:
 
 - Settings past `_CLAUDE_CREDENTIAL_ASK_ARGV_BUDGET` go without the key: one argument
   that long can fail the spawn, so the adapter's own choice stands, which on 0.114.0 is
@@ -365,7 +391,7 @@ and uses the flag, so the key changes nothing there.
   `test/test_startup_failure_untested_release.py`.
 - A model probe or a parking load builds no session envelope. When its project MCP hold
   sends `settings.disabledMcpjsonServers` (`project_mcp_holds._apply_session_hold`), the
-  hold names the delivery the same way. A probe that sends no settings sends no key, so
+  hold names the flag, as before. A probe that sends no settings sends no key, so
   settings the adapter adds by itself (`CLAUDE_MODEL_CONFIG`, a provider route) travel
   as the adapter chooses.
 - Only settings are named: MCP servers travel as each adapter release sends them (the
@@ -375,7 +401,10 @@ and uses the flag, so the key changes nothing there.
   handed both, on every adapter release, and which it applies is the launcher's to
   arrange.
 
-This does not move the tested range. Pinned by `test/test_claude_settings_delivery.py`.
+This does not move the tested range. Pinned by `test/test_claude_settings_delivery.py`, and live
+by the claude cases of `test/test_real_adapter_harness_probe.py` (`PROBE_CLAUDE_CLI`), which
+record each Claude Code start's argv behind a plain, a launcher-style and a pre-2.1.328-style
+`claude`.
 
 **What escapes is a call that was already pre-approved, because it never asks.** The
 SDK evaluates permissions in a fixed order and `allow` rules sit at step 5, ahead of

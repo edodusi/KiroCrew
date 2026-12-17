@@ -92,7 +92,7 @@ def _apply(params: dict[str, Any], agent_version: str | None) -> dict[str, Any]:
         # adapter's own (stdin) delivery stands.
         if hold.restrictions or hold.switches:
             options["settings"] = carry_held_rules(options.get("settings"), hold)
-        name_settings_delivery(options)
+        name_settings_delivery(options, over_stdin=False)
     claude_code["options"] = options
     meta["claudeCode"] = claude_code
     return {**params, "_meta": meta}

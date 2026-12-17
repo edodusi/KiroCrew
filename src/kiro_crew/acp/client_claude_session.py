@@ -300,6 +300,37 @@ def _fits_credential_ask_argv_budget(settings: dict[str, Any]) -> bool:
     return len(text.encode("utf-8", "surrogatepass")) <= _CLAUDE_CREDENTIAL_ASK_ARGV_BUDGET
 
 
+def _claude_adapter_version(client: object) -> str:
+    """The claude-agent-acp version *client* is judged on: its handshake's once read,
+    before that the version its launch read off disk (``_claude_adapter_disk_version``)."""
+    if getattr(client, "_agent_version_read", False):
+        return getattr(client, "_agent_version", "") or ""
+    return getattr(client, "_claude_adapter_disk_version", "") or ""
+
+
+def _claude_settings_over_stdin(client: object) -> bool:
+    """Whether *client*'s settings go over stdin rather than in ``--settings``.
+
+    Only a client that starts again when Claude Code refuses them
+    (``_claude_restarts_on_stdin_refusal``, the per-session ``ClaudeAcpClient``)
+    sends them that way, on an adapter ``claude_mod.settings_go_over_stdin``
+    accepts. A session on the shared runtime has no such start again, so it keeps
+    the flag.
+    """
+    return bool(
+        getattr(client, "_claude_restarts_on_stdin_refusal", False)
+    ) and claude_mod.settings_go_over_stdin(_claude_adapter_version(client))
+
+
+def _claude_settings_fit(client: ClaudeAcpClient, settings: dict[str, Any]) -> bool:
+    """Whether *client*'s envelope *settings* can go as they are.
+
+    Over stdin (:func:`_claude_settings_over_stdin`) any size can; in the flag,
+    only within :data:`_CLAUDE_CREDENTIAL_ASK_ARGV_BUDGET`.
+    """
+    return _claude_settings_over_stdin(client) or _fits_credential_ask_argv_budget(settings)
+
+
 def _held_rules_fit_argv_budget(client: ClaudeAcpClient) -> bool:
     """Whether the rules the folder's settings hold would carry inline fit the budget.
 
@@ -607,10 +638,10 @@ def _exclude_foreign_local_settings(
         least,
         project_asks,
         side=True,
-        fits=_fits_credential_ask_argv_budget,
+        fits=lambda settings: _claude_settings_fit(self, settings),
         log_credential_over=_log_credential_asks_over_argv_budget,
     )
-    self._claude_rules_past_budget = not _fits_credential_ask_argv_budget(least)
+    self._claude_rules_past_budget = not _claude_settings_fit(self, least)
     if (
         self._claude_rules_past_budget
         and self._claude_stdin_settings_refused
@@ -634,7 +665,7 @@ def _exclude_foreign_local_settings(
         inline,
         project_asks,
         side=getattr(self, "_side_read_only", False),
-        fits=_fits_credential_ask_argv_budget,
+        fits=lambda settings: _claude_settings_fit(self, settings),
         log_credential_over=_log_credential_asks_over_argv_budget,
     )
     self._claude_inline_settings = inline
@@ -676,11 +707,7 @@ def _claude_adapter_below_setting_sources_floor(self: ClaudeAcpClient) -> bool:
     handshake. Unknown reads as below the floor, so the exclusion is never taken
     on a guess.
     """
-    if getattr(self, "_agent_version_read", False):
-        version = getattr(self, "_agent_version", "")
-    else:
-        version = getattr(self, "_claude_adapter_disk_version", "")
-    return not _claude_adapter_honours_setting_sources(version)
+    return not _claude_adapter_honours_setting_sources(_claude_adapter_version(self))
 
 
 def _note_claude_adapter_version(self: ClaudeAcpClient) -> None:
@@ -1176,7 +1203,7 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
         carried_settings = _carry_own_file_asks(
             self,
             dict(options.get("settings") or {}),
-            _fits_credential_ask_argv_budget,
+            lambda settings: _claude_settings_fit(self, settings),
             _log_credential_asks_over_argv_budget,
         )
         if carried_settings:
@@ -1312,7 +1339,10 @@ def _claude_session_meta(self: ClaudeAcpClient) -> dict[str, Any]:
         self, "_claude_keeps_commands_in_own_sandbox", True
     ):
         options["settings"] = {**options["settings"], "sandbox": {"enabled": False}}
-    claude_mod.name_settings_delivery(options)
+    # Recorded with the envelope: a refused start retries in the flag only when this
+    # start sent its settings over stdin (client_claude_mode_seams).
+    self._claude_sent_settings_over_stdin = _claude_settings_over_stdin(self)
+    claude_mod.name_settings_delivery(options, over_stdin=self._claude_sent_settings_over_stdin)
     # What this envelope ships, recorded as it is built: the session freezes
     # these deny and ask rules at creation, and a later re-seed (``_reseed_after_capture``)
     # moves the live inline settings without reaching the session.

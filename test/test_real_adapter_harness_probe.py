@@ -115,7 +115,7 @@ _ADAPTERS: dict[str, list[tuple[str, Path | None, str, str]]] = {
 #: refuse a turn without a provider key: their session runs, their turn does not.
 _NO_TURN = {"deepseek", "strands"}
 
-_RUNS: dict[tuple[str, bool], dict] = {}
+_RUNS: dict[tuple[str, bool, str], dict] = {}
 
 
 def _run(
@@ -125,12 +125,14 @@ def _run(
     git_s: float = 60.0,
     run_s: float = 600.0,
     toolless: bool = False,
+    claude_cli: str = "",
 ) -> dict:
     """The one probe run for *backend*, shared by its four checks.
 
-    *toolless* is a second run whose spec mounts nothing (``PROBE_TOOLLESS``)."""
-    if (backend, toolless) in _RUNS:
-        return _RUNS[(backend, toolless)]
+    *toolless* is a second run whose spec mounts nothing (``PROBE_TOOLLESS``).
+    *claude_cli* names the ``claude`` wrapper a claude run starts (``PROBE_CLAUDE_CLI``)."""
+    if (backend, toolless, claude_cli) in _RUNS:
+        return _RUNS[(backend, toolless, claude_cli)]
     entries = {}
     for env, default, what, install in _ADAPTERS[backend]:
         resolved = _entry(env, default)
@@ -138,7 +140,8 @@ def _run(
         entries[env] = resolved
     node = shutil.which("node")
     require_real_adapter(node, what="node", install="install Node 22 or newer")
-    root = tmp_path_factory.mktemp(f"probe-{backend}{'-toolless' if toolless else ''}")
+    suffix = ("-toolless" if toolless else "") + (f"-{claude_cli}" if claude_cli else "")
+    root = tmp_path_factory.mktemp(f"probe-{backend}{suffix}")
     home, crew, work = root / "home", root / "crew", root / "work"
     for path in (home, crew, work, root / "tmp"):
         path.mkdir()
@@ -189,6 +192,7 @@ def _run(
         "DO_NOT_TRACK": "1",
         "PROBE_SANDBOX_STAND_IN": os.environ.get("PROBE_SANDBOX_STAND_IN", ""),
         "PROBE_TOOLLESS": "1" if toolless else "0",
+        "PROBE_CLAUDE_CLI": claude_cli,
         **entries,
     }
     completed = subprocess.run(
@@ -206,7 +210,7 @@ def _run(
     ), f"{backend}: no out.json\n{completed.stdout[-3000:]}\n{completed.stderr[-3000:]}"
     result = json.loads(out_file.read_text(encoding="utf-8"))
     assert result.get("ok"), f"{backend}: {result.get('error')}\n{result.get('traceback')}"
-    _RUNS[(backend, toolless)] = result
+    _RUNS[(backend, toolless, claude_cli)] = result
     return result
 
 
@@ -297,6 +301,58 @@ def test_crew_tool_specs_on_a_request_stay_under_the_ceiling(backend, tmp_path_f
             f"crew_tool_bytes_ceiling in expectations.json to {CREW_TOOL_BYTES_TARGET}"
         )
         pytest.xfail(f"{backend} sends {measured} bytes of Crew tool specs: {ISSUES['tool_specs']}")
+
+
+def _settings_over_stdin(argv: list[str]) -> bool:
+    """Whether a Claude Code start asked for its settings in the initialize request."""
+    fields = [a.split("=", 1)[1] for a in argv if a.startswith("--initialize-fields=")]
+    fields += [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "--initialize-fields"]
+    return any("settings" in field.split(",") for field in fields)
+
+
+def _settings_in_flag(argv: list[str]) -> bool:
+    """Whether a start carries the session's settings in ``--settings``. The wrapper
+    records the argv it was given, before a launcher's own ``--settings``."""
+    return any(a == "--settings" or a.startswith("--settings=") for a in argv)
+
+
+def _claude_turn(run: dict) -> list[list[str]]:
+    """The run's Claude Code session starts, once its turn reached the loopback model.
+
+    The adapter's ``claude auth status --json`` probe is left out: it passes the
+    session's settings in ``--settings`` on every release, and a failure there only
+    leaves the reported sign-in unrefreshed (``auth-status-reporter.js``)."""
+    assert "request" in run, f"claude: no model request: {run.get('turn_error')}"
+    starts = [argv for argv in run["claude_starts"] if "auth" not in argv]
+    assert starts, "claude: the wrapper recorded no Claude Code session start"
+    return starts
+
+
+@pytest.mark.real_adapter
+def test_claude_session_settings_go_over_stdin(tmp_path_factory):
+    """No session settings on the command line, so their size cannot fail the spawn
+    with ``E2BIG``."""
+    starts = _claude_turn(_run("claude", tmp_path_factory, claude_cli="record"))
+    assert all(_settings_over_stdin(argv) for argv in starts), starts
+    assert not any(_settings_in_flag(argv) for argv in starts), starts
+
+
+@pytest.mark.real_adapter
+def test_claude_behind_a_launcher_that_adds_settings_still_runs_its_turn(tmp_path_factory):
+    """Claude Code refuses stdin settings beside the launcher's ``--settings``,
+    and the session starts again with them in the flag."""
+    starts = _claude_turn(_run("claude", tmp_path_factory, claude_cli="adds-settings"))
+    assert _settings_over_stdin(starts[0]), starts
+    assert _settings_in_flag(starts[-1]), starts
+    assert not _settings_over_stdin(starts[-1]), starts
+
+
+@pytest.mark.real_adapter
+def test_claude_code_without_stdin_settings_still_runs_its_turn(tmp_path_factory):
+    """A Claude Code older than 2.1.328 has no ``--initialize-fields=settings``."""
+    starts = _claude_turn(_run("claude", tmp_path_factory, claude_cli="old-cli"))
+    assert _settings_over_stdin(starts[0]), starts
+    assert _settings_in_flag(starts[-1]) and not _settings_over_stdin(starts[-1]), starts
 
 
 def test_the_codex_session_waits_for_every_mcp_server_before_its_turn(monkeypatch, tmp_path):

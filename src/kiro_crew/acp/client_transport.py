@@ -312,6 +312,7 @@ async def _send_request(
             self._agent,
             params,
             agent_version=getattr(self, "_agent_version", None),
+            settings_over_stdin=getattr(self, "_claude_sent_settings_over_stdin", False),
         )
     projection = getattr(self, "_native_skill_projection", None)
     if projection is not None:

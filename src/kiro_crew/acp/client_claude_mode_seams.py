@@ -33,6 +33,7 @@ from kiro_crew.acp import client_model_selection as _client_model_selection
 from kiro_crew.acp import client_start as _client_start
 from kiro_crew.acp import client_transport as _client_transport
 from kiro_crew.acp.client_timeouts import _DRAIN_DURATION, _DRAIN_IDLE_EXIT, _READ_TIMEOUT
+from kiro_crew.acp.harness import claude as claude_mod
 from kiro_crew.acp.transport_errors import AcpError
 from kiro_crew.acp.types import JsonRpcMessage
 
@@ -183,13 +184,33 @@ async def ensure_ready(self: ClaudeAcpClient) -> None:
             break
         await asyncio.wait((stop,))
     async with _ended_on_requested_mode_cancel(self, cleanup_any_failure=True):
-        try:
-            await _client_start.ensure_ready(self)
-        except AcpError as exc:
-            if not _start_again_with_project_rules_loaded(self, exc):
-                raise
-            await _client_start.ensure_ready(self)
+        # At most two more starts: each fallback answers True once.
+        while True:
+            try:
+                await _client_start.ensure_ready(self)
+                break
+            except AcpError as exc:
+                if not (
+                    _start_again_with_settings_in_flag(self, exc)
+                    or _start_again_with_project_rules_loaded(self, exc)
+                ):
+                    raise
     await self._restore_claude_asking_mode_if_due()
+
+
+def _start_again_with_settings_in_flag(client: ClaudeAcpClient, exc: AcpError) -> bool:
+    """Whether a start that sent its settings over stdin and was refused for it starts
+    again with them in ``--settings`` (``claude_mod.record_stdin_settings_refusal``).
+
+    A launcher that adds its own ``--settings``, or a Claude Code older than 2.1.328,
+    refuses the stdin delivery; both take the flag, as every adapter release had it.
+    Judged on what this start sent (``_claude_sent_settings_over_stdin``), so a
+    session refused while another one's refusal was recorded still starts again. The
+    next start names the flag, so a second refusal is not retried here.
+    """
+    return bool(
+        getattr(client, "_claude_sent_settings_over_stdin", False)
+    ) and claude_mod.record_stdin_settings_refusal(exc)
 
 
 def _start_again_with_project_rules_loaded(client: ClaudeAcpClient, exc: AcpError) -> bool:

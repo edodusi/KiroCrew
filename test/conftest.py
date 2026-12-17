@@ -304,6 +304,7 @@ from conftest_redos import (  # noqa: E402,F401 -- bound for pytest and importer
 from conftest_resets import (  # noqa: E402,F401 -- bound for pytest and importers
     _approve_every_mcp_launch,
     _boot_pacer_reads_an_ample_host,
+    _claude_settings_over_stdin,
     _cold_source_link_settings,
     _cold_vault_read_audit,
     _disarm_agent_slice_memory_high,

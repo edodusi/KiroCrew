@@ -394,12 +394,60 @@ def stand_in_for_the_sandbox() -> bool:
     return True
 
 
+#: ``PROBE_CLAUDE_CLI``: the ``claude`` Crew names in ``CLAUDE_CODE_EXECUTABLE``, a
+#: wrapper over the agent SDK's own native Claude Code that records each start's
+#: argv in ``<root>/claude-argv.jsonl``. ``record`` passes every start through;
+#: ``adds-settings`` adds ``--settings {}`` first, as a launcher of a user's own does;
+#: ``old-cli`` refuses a start that asks for settings over stdin the way a
+#: Claude Code older than 2.1.328 does.
+_CLAUDE_WRAPPER = """\
+import json, os, sys
+args = sys.argv[1:]
+with open({log!r}, "a", encoding="utf-8") as out:
+    out.write(json.dumps(args) + "\\n")
+mode = {mode!r}
+fields = [a.split("=", 1)[1] for a in args if a.startswith("--initialize-fields=")]
+fields += [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--initialize-fields"]
+if mode == "old-cli" and any("settings" in f.split(",") for f in fields):
+    sys.stderr.write("error: unknown option '--initialize-fields=settings'\\n")
+    sys.exit(1)
+extra = ["--settings", "{{}}"] if mode == "adds-settings" else []
+os.execv({real!r}, [{real!r}, *extra, *args])
+"""
+
+
+def wrap_claude_code(mode: str) -> None:
+    """Name a recording wrapper of the agent SDK's native Claude Code as the ``claude``."""
+    adapter = Path(os.environ["CLAUDE_AGENT_ACP_BIN"]).resolve()
+    modules = next(p for p in adapter.parents if p.name == "node_modules")
+    real = next((modules / "@anthropic-ai").glob("claude-agent-sdk-*/claude"))
+    script = ROOT / "claude-wrapper.py"
+    script.write_text(
+        _CLAUDE_WRAPPER.format(log=str(ROOT / "claude-argv.jsonl"), mode=mode, real=str(real)),
+        encoding="utf-8",
+    )
+    launcher = ROOT / "claude"
+    launcher.write_text(f'#!/bin/sh\nexec {PY} {script} "$@"\n', encoding="utf-8")
+    launcher.chmod(0o755)
+    os.environ["CLAUDE_CODE_EXECUTABLE"] = str(launcher)  # flake-ok: driver process
+
+
+def claude_starts() -> list[list[str]]:
+    """Each Claude Code start's argv the wrapper recorded, in order."""
+    log = ROOT / "claude-argv.jsonl"
+    if not log.exists():
+        return []
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line]
+
+
 def main() -> None:
     WORK.mkdir(parents=True, exist_ok=True)
     LOGS.mkdir(parents=True, exist_ok=True)
     write_spec()
     seed_decoys()
     seed_providers(stub_model.start())
+    if os.environ.get("PROBE_CLAUDE_CLI"):
+        wrap_claude_code(os.environ["PROBE_CLAUDE_CLI"])
     # opencode / MiMo Code hold a cloned folder's own project config until the owner
     # turns the folder on; the probe measures a folder the owner WANTS its project
     # config from, so turn WORK on for those backends (records the decoy's bytes).
@@ -437,6 +485,7 @@ def main() -> None:
             "crew_tool_bytes": sum(size for name, size in tools.items() if "kirocrew" in name),
             "crew_tools": sorted(name for name in tools if "kirocrew" in name),
         }
+    out["claude_starts"] = claude_starts()
     (ROOT / "out.json").write_text(json.dumps(out, indent=1, default=str), encoding="utf-8")
 
 

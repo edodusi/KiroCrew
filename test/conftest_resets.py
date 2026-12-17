@@ -150,6 +150,18 @@ def _forget_hook_tool_regex_answers():
 
 
 @per_test_guard
+def _claude_settings_over_stdin(_floor_monkeypatch):
+    """Claude session settings start over stdin (``acp.harness.claude._settings_in_flag``).
+
+    One test's refused start would otherwise send every later test's settings in the
+    ``--settings`` flag.
+    """
+    claude = sys.modules.get("kiro_crew.acp.harness.claude")
+    if claude is not None:
+        _floor_monkeypatch.setattr(claude, "_settings_in_flag", False, raising=False)
+
+
+@per_test_guard
 def _fresh_harness_floor_warnings():
     """Clear the bad ``agent.harness_sandbox`` warn-once set before and after each test.
 
