@@ -11,7 +11,7 @@ import { Plus } from 'lucide-react'
 import { Btn, PanelSectionHeader } from '../../../components/ui'
 import ErrorNotice from '../../../components/ErrorNotice'
 import { ChannelRow } from './BotMessagingView'
-import { botMessagingView, useConversations, useBotMessagingOn, useBotMessagingReadFailed, useOpenChannel } from './useBotMessaging'
+import { botMessagingView, useConversations, useBotMessagingDraftHeld, useBotMessagingOn, useBotMessagingReadFailed, useOpenChannel } from './useBotMessaging'
 
 function NewChannelAction({ before }: { before?: () => void }) {
   const { t } = useTranslation()
@@ -37,11 +37,13 @@ function RosterRows({ onOpened }: { onOpened?: () => void }) {
   const channels = useChannels()
   const openId = useOpenChannel()
   const failed = useBotMessagingReadFailed(null)
+  // No hand-off while a channel holds unsent text: leaving the page would lose it.
+  const draftHeld = useBotMessagingDraftHeld()
   return (
     <>
       <li className="px-3 pt-2 pb-1" data-testid="bot-messaging-roster-channels">
         <PanelSectionHeader label={t('pages.botMessaging.channels')} count={channels.length} trailing={<NewChannelAction />} />
-        <ErrorNotice variant="inline" askAgent message={failed ? t('pages.botMessaging.list_failed') : null} testId="bot-messaging-roster-error" />
+        <ErrorNotice variant="inline" askAgent={!draftHeld} message={failed ? t('pages.botMessaging.list_failed') : null} testId="bot-messaging-roster-error" />
       </li>
       {channels.map(c => (
         <li key={c.id} className="px-2">
@@ -60,6 +62,8 @@ function SwitcherRows({ onPicked }: { onPicked: () => void }) {
   const channels = useChannels()
   const openId = useOpenChannel()
   const failed = useBotMessagingReadFailed(null)
+  // No hand-off while a channel holds unsent text: leaving the page would lose it.
+  const draftHeld = useBotMessagingDraftHeld()
   return (
     <div className="mb-1 border-b border-border pb-1" data-testid="bot-messaging-switcher-channels">
       <PanelSectionHeader
@@ -68,7 +72,7 @@ function SwitcherRows({ onPicked }: { onPicked: () => void }) {
         className="px-2.5 pt-1 pb-0.5"
         trailing={<NewChannelAction before={onPicked} />}
       />
-      <ErrorNotice variant="inline" askAgent message={failed ? t('pages.botMessaging.list_failed') : null} className="mx-2.5" testId="bot-messaging-switcher-error" />
+      <ErrorNotice variant="inline" askAgent={!draftHeld} message={failed ? t('pages.botMessaging.list_failed') : null} className="mx-2.5" testId="bot-messaging-switcher-error" />
       {channels.map(c => (
         <div key={c.id} role="option" aria-selected={openId === c.id}>
           <ChannelRow c={c} bot={null} active={openId === c.id} onOpen={() => { onPicked(); botMessagingView.openChannel(c.id) }} />

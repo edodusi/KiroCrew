@@ -18,7 +18,7 @@ import SegmentedControl from '../../../components/SegmentedControl'
 import { fmtTime } from '../../../i18n/format'
 import { BOT_MESSAGING_MOCK, type Conversation as Channel, type Msg } from './botMessagingApi'
 import {
-  botMessagingView, useConversation, useBotMessagingActions, useBotMessagingReadFailed, useBotMessagingStatus, useBotMessagingStatusFailed, useBotMessagingUsers, useBotMessagingView, useMessages,
+  botMessagingView, useConversation, useBotMessagingActions, useBotMessagingDraftHeld, useBotMessagingReadFailed, setBotMessagingDraft, useBotMessagingStatus, useBotMessagingStatusFailed, useBotMessagingUsers, useBotMessagingView, useMessages,
 } from './useBotMessaging'
 
 /** An action whose failure the surface shows: `run` starts it, `failed` says it failed. */
@@ -220,6 +220,10 @@ function Composer({ c, bot }: { c: Channel; bot: string }) {
   const [sending, setSending] = useState(false)
   const [sendFailed, setSendFailed] = useState(false)
   const ime = useImeGuard()
+  // Told to every error notice, which then offers no hand-off that would lose it.
+  const held = text.trim() !== ''
+  useEffect(() => { setBotMessagingDraft(c.id, held) }, [c.id, held])
+  useEffect(() => () => setBotMessagingDraft(c.id, false), [c.id])
   const ref = useRef<HTMLTextAreaElement>(null)
   const matches = useMemo(
     () => query === null ? [] : c.members.filter(id => id !== me && [name(id), id].some(s => s.toLowerCase().startsWith(query.toLowerCase()))),
@@ -332,6 +336,8 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
   const c = useConversation(channelId)
   const status = useBotMessagingStatus()
   const statusFailed = useBotMessagingStatusFailed()
+  // No hand-off while a channel holds unsent text: leaving the page would lose it.
+  const draftHeld = useBotMessagingDraftHeld()
   const { me, users, name, isBot } = useBotMessagingUsers()
   const actions = useBotMessagingActions()
   const action = useAction()
@@ -347,7 +353,7 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
   const candidates = Object.keys(users).filter(id => !c.members.includes(id))
   return (
     <aside className={`flex flex-col gap-3 overflow-y-auto p-3 ${className}`} aria-label={t('pages.botMessaging.details')} data-testid="bot-messaging-info">
-      <ErrorNotice variant="inline" askAgent message={action.failed ? t('pages.botMessaging.action_failed') : null} testId="bot-messaging-info-error" />
+      <ErrorNotice variant="inline" askAgent={!draftHeld} message={action.failed ? t('pages.botMessaging.action_failed') : null} testId="bot-messaging-info-error" />
       {onClose && (
         <div className="-mx-3 -mt-3 mb-1 flex h-[61px] shrink-0 items-center justify-between border-b border-border px-3">
           <span className="text-[13.5px] font-semibold text-text-strong">{t('pages.botMessaging.details')}</span>
@@ -412,7 +418,7 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
           <InfoRow label={t('pages.botMessaging.own_session')}>{t('pages.botMessaging.own_session_value')}</InfoRow>
         </div>
       </div>}
-      <ErrorNotice variant="inline" askAgent message={statusFailed ? t('pages.botMessaging.status_failed') : null} testId="bot-messaging-status-error" />
+      <ErrorNotice variant="inline" askAgent={!draftHeld} message={statusFailed ? t('pages.botMessaging.status_failed') : null} testId="bot-messaging-status-error" />
       {status && (
         <details className="mt-1" data-testid="bot-messaging-delivery">
           <summary className="cursor-pointer text-[12px] font-medium text-muted">{t('pages.botMessaging.delivery')}</summary>
@@ -420,7 +426,7 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
           <InfoRow label={t('pages.botMessaging.chat_server')}><code className="font-mono">{status.server}</code></InfoRow>
           <InfoRow label={t('pages.botMessaging.cursor')}><span className="font-mono tabular-nums">{t('pages.botMessaging.cursor_value', { seq: status.seq })}</span></InfoRow>
           {status.lastError
-            ? <ErrorNotice variant="inline" askAgent title={t('pages.botMessaging.last_error')} message={status.lastError} className="my-1" testId="bot-messaging-delivery-error" />
+            ? <ErrorNotice variant="inline" askAgent={!draftHeld} title={t('pages.botMessaging.last_error')} message={status.lastError} className="my-1" testId="bot-messaging-delivery-error" />
             : <InfoRow label={t('pages.botMessaging.last_error')}>{t('pages.botMessaging.none')}</InfoRow>}
           <div className={`mt-1.5 flex items-center gap-1.5 text-[11.5px] ${status.connected ? 'text-ok-text' : 'text-danger-text'}`}>
             <span className={`h-2 w-2 rounded-full ${status.connected ? 'bg-ok' : 'bg-danger'}`} aria-hidden="true" />
@@ -447,6 +453,7 @@ export function Conversation({ channelId, bot, onToggleInfo, infoOpen, headerLea
   const history = useMessages(channelId)
   const { markRead } = useBotMessagingActions()
   const [markFailed, setMarkFailed] = useState(false)
+  const draftHeld = useBotMessagingDraftHeld()
   const unread = c?.unread ?? 0
   // What arrives while the channel is on screen is read, once its history shows,
   // and only up to the newest message shown. A failed mark is tried again with the
@@ -472,7 +479,7 @@ export function Conversation({ channelId, bot, onToggleInfo, infoOpen, headerLea
       onToggleInfo={onToggleInfo}
       infoOpen={infoOpen}
       headerLead={headerLead}
-      notice={<ErrorNotice variant="inline" askAgent message={markFailed ? t('pages.botMessaging.mark_read_failed') : null} className="mx-4 mt-2" testId="bot-messaging-mark-read-error" />}
+      notice={<ErrorNotice variant="inline" askAgent={!draftHeld} message={markFailed ? t('pages.botMessaging.mark_read_failed') : null} className="mx-4 mt-2" testId="bot-messaging-mark-read-error" />}
     />
   )
 }
@@ -489,6 +496,8 @@ function ConversationBody({ c, msgs, bot, onToggleInfo, infoOpen, headerLead, no
   const { t } = useTranslation()
   const title = useTitle(c, bot)
   const readFailed = useBotMessagingReadFailed(c.id)
+  // No hand-off while the message box holds unsent text: leaving would lose it.
+  const draftHeld = useBotMessagingDraftHeld()
   const action = useAction()
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={title} data-testid="bot-messaging-conversation">
@@ -504,8 +513,8 @@ function ConversationBody({ c, msgs, bot, onToggleInfo, infoOpen, headerLead, no
           </Btn>
         )}
       </header>
-      <ErrorNotice variant="inline" askAgent message={readFailed ? t('pages.botMessaging.read_failed') : null} className="mx-4 mt-2" testId="bot-messaging-read-error" />
-      <ErrorNotice variant="inline" askAgent message={action.failed ? t('pages.botMessaging.action_failed') : null} className="mx-4 mt-2" testId="bot-messaging-action-error" />
+      <ErrorNotice variant="inline" askAgent={!draftHeld} message={readFailed ? t('pages.botMessaging.read_failed') : null} className="mx-4 mt-2" testId="bot-messaging-read-error" />
+      <ErrorNotice variant="inline" askAgent={!draftHeld} message={action.failed ? t('pages.botMessaging.action_failed') : null} className="mx-4 mt-2" testId="bot-messaging-action-error" />
       {notice}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3" aria-live="polite" data-testid="bot-messaging-messages">
         {msgs.map(m => <MessageRow key={m.id} m={m} channelId={c.id} run={action.run} />)}

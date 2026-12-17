@@ -205,5 +205,16 @@ describe('Bot messaging channel pane', () => {
     quick.focus()
     expect(quick).toHaveFocus()
   })
+
+  it('an error notice offers no hand-off while the message box holds unsent text', async () => {
+    vi.spyOn(botMessagingApi, 'addReaction').mockRejectedValue(new Error('offline'))
+    renderPane()
+    await screen.findByText('hi')
+    await act(async () => { screen.getByRole('button', { name: 'React with thumbs-up' }).click() })
+    const notice = await screen.findByTestId('bot-messaging-action-error')
+    const withHandoff = within(notice).queryAllByRole('button').length
+    await typeInBox('not sent yet')
+    await waitFor(() => expect(within(screen.getByTestId('bot-messaging-action-error')).queryAllByRole('button').length).toBeLessThan(withHandoff))
+  })
 })
 

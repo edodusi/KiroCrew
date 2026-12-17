@@ -135,6 +135,27 @@ export const botMessagingView = {
   setNewOpen(newOpen: boolean) { setView({ newOpen }) },
 }
 
+// ── Unsent drafts (view state too) ───────────────────────────────────────
+
+/** Channels whose message box holds unsent text. An "Ask the agent" hand-off
+ *  leaves the page and loses that text, so every bot messaging error notice
+ *  offers none while one is held. */
+let drafts: ReadonlySet<string> = new Set()
+const draftListeners = new Set<() => void>()
+export function setBotMessagingDraft(channelId: string, held: boolean): void {
+  if (drafts.has(channelId) === held) return
+  const next = new Set(drafts)
+  if (held) next.add(channelId)
+  else next.delete(channelId)
+  drafts = next
+  draftListeners.forEach(l => l())
+}
+const subscribeDrafts = (l: () => void) => { draftListeners.add(l); return () => { draftListeners.delete(l) } }
+/** Whether any bot messaging channel holds an unsent draft. */
+export function useBotMessagingDraftHeld(): boolean {
+  return useSyncExternalStore(subscribeDrafts, () => drafts.size > 0)
+}
+
 /** The channel open over the main column, or null; null while bot messaging is
  *  off, so a channel left open when it was turned off hides nothing. */
 export function useOpenChannel(): string | null {
