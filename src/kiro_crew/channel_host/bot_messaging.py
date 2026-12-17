@@ -385,6 +385,7 @@ class BotMessaging:
         self.bots: dict[str, str] = {}
         self.routes: Routes | None = None
         self.started = time.time()
+        self._refresh_lock = asyncio.Lock()
 
     def running(self) -> bool:
         server = self.host.server(SERVER) if self.host is not None else None
@@ -412,7 +413,15 @@ class BotMessaging:
             raise OSError("the chat server did not come back after adding a Bot")
 
     async def refresh_members(self) -> dict[str, list[str]]:
-        """Write which Bot is in which channel, read from the server. The tools follow it."""
+        """Write which Bot is in which channel, read from the server. The tools follow it.
+
+        One refresh at a time, read and write together, so an older read never
+        lands after a newer one.
+        """
+        async with self._refresh_lock:
+            return await self._refresh_members()
+
+    async def _refresh_members(self) -> dict[str, list[str]]:
         channels = (await self.call("list_channels", {}))["channels"]
         table: dict[str, list[str]] = {}
         for c in channels:

@@ -64,6 +64,11 @@ class Routes:
             if isinstance(chans, dict)
         }
         self._locks: dict[tuple[str, str], asyncio.Lock] = {}
+        #: One write of the table at a time, so an older one never lands last.
+        self._save_lock = asyncio.Lock()
+        #: Sessions opened whose route is not on disk yet: a retry reuses the
+        #: session instead of opening another.
+        self._unsaved: dict[tuple[str, str], str] = {}
 
     def sessions_of(self, bot: str) -> list[str]:
         return list(self.table.get(bot, {}).values())
@@ -91,13 +96,22 @@ class Routes:
             known = self.table.get(bot, {}).get(channel)
             if known:
                 return known
-            key = await self.open_session(self.crew_bot(bot), channel)
+            key = self._unsaved.get((bot, channel)) or await self.open_session(
+                self.crew_bot(bot), channel
+            )
             if not key:
                 return None
-            self.table.setdefault(bot, {})[channel] = key
-            await asyncio.to_thread(
-                atomic_write, self.path, json.dumps(self.table), restrict_to_owner=True
-            )
+            self._unsaved[(bot, channel)] = key
+            # Published only once it is on disk: a failed write raises, and the
+            # event is tried again with the same session.
+            async with self._save_lock:
+                table = {b: dict(c) for b, c in self.table.items()}
+                table.setdefault(bot, {})[channel] = key
+                await asyncio.to_thread(
+                    atomic_write, self.path, json.dumps(table), restrict_to_owner=True
+                )
+                self.table.setdefault(bot, {})[channel] = key
+            self._unsaved.pop((bot, channel), None)
             logger.info("channel host: bot_messaging %s/%s opened its own session", bot, channel)
             return key
 

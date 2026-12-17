@@ -196,6 +196,44 @@ class TestRouting:
         assert again.channel_of("dashboard:beta-session") == ("momo", "beta")
 
     @pytest.mark.asyncio
+    async def test_a_route_is_kept_only_once_it_is_on_disk_and_a_retry_reuses_its_session(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from kiro_crew.channel_host import routing
+
+        opened: list[str] = []
+
+        async def open_session(crew_bot: str, channel: str) -> str:
+            opened.append(channel)
+            return f"dashboard:{crew_bot}-{channel}"
+
+        real = routing.atomic_write
+        fail = {"left": 1}
+
+        def flaky(*a: Any, **k: Any) -> None:
+            if fail["left"]:
+                fail["left"] -= 1
+                raise OSError("disk full")
+            real(*a, **k)
+
+        monkeypatch.setattr(routing, "atomic_write", flaky)
+        routes = Routes(tmp_path / "r.json", open_session, str)
+        with pytest.raises(OSError):
+            await routes.route("momo", _event("alpha", 1))
+        assert routes.all() == {}
+        # Two Bots' first events at once: both routes land on disk.
+        got = await asyncio.gather(
+            routes.route("momo", _event("alpha", 1)), routes.route("rusty", _event("beta", 2))
+        )
+        assert got == ["dashboard:momo-alpha", "dashboard:rusty-beta"]
+        assert opened == ["alpha", "beta"]  # the failed write's session was reused
+        saved = json.loads((tmp_path / "r.json").read_text())
+        assert saved == {
+            "momo": {"alpha": "dashboard:momo-alpha"},
+            "rusty": {"beta": "dashboard:rusty-beta"},
+        }
+
+    @pytest.mark.asyncio
     async def test_a_busy_session_does_not_block_the_bot_s_other_channel(
         self, tmp_path: Path
     ) -> None:
