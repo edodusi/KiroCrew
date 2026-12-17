@@ -106,9 +106,13 @@ async def _run_bot_messaging(orch: Any, permitted: Callable[[str], bool], chat: 
             # and this session's whole queue, this event first, moves to it in order.
             delivery = host.deliveries[server]
             target = await chat.routes.replace(
-                session_key, bot, event, lambda new: delivery.move(session_key, new)
+                session_key, bot, event, lambda new: delivery.move(session_key, new, start=False)
             )
-            return target is not None
+            if target is None:
+                return False
+            # Only now, with its route on disk, does the new session hear anything.
+            delivery.wake(target)
+            return True
         await bot_messaging.settle_channel_seat(state, session_key)
         return await deliver_to_session(
             lambda: orch.dashboard_state, session_key, bot_messaging.event_text(server, event)

@@ -294,8 +294,17 @@ class Delivery:
             if queue:
                 self._start(session_key)
 
-    async def move(self, old: str, new: str) -> None:
-        """Move *old*'s whole queue, in order, behind *new*'s; on disk first."""
+    def wake(self, session_key: str) -> None:
+        """Start delivering *session_key*'s queue (after :meth:`move` with ``start=False``)."""
+        if self.queues.get(session_key):
+            self._start(session_key)
+
+    async def move(self, old: str, new: str, *, start: bool = True) -> None:
+        """Move *old*'s whole queue, in order, behind *new*'s; on disk first.
+
+        *start* False leaves *new*'s delivery to the caller's :meth:`wake`, for a
+        session that must be fully set up (its route on disk) before it hears.
+        """
         async with self._save_lock:
             moving = list(self.queues.get(old, []))
             queues = {**self.queues, old: [], new: [*self.queues.get(new, []), *moving]}
@@ -304,7 +313,7 @@ class Delivery:
             )
             del self.queues.setdefault(old, [])[: len(moving)]
             self.queues.setdefault(new, []).extend(moving)
-        if moving:
+        if moving and start:
             self._start(new)
 
     async def stop(self) -> None:

@@ -390,6 +390,64 @@ class TestRouting:
         await delivery.stop()
 
     @pytest.mark.asyncio
+    async def test_a_replacement_hears_nothing_until_its_route_is_on_disk(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from kiro_crew.channel_host import routing
+
+        got: list[tuple[str, str]] = []
+        delivery: Delivery
+
+        async def open_session(crew_bot: str, channel: str) -> str:
+            return "dashboard:new"
+
+        routes = Routes(tmp_path / "r.json", open_session, str)
+        await routes._publish("momo", "a", "dashboard:old")
+        real = routing.atomic_write
+        fail = {"route": 1}
+
+        def flaky(path: Any, *a: Any, **k: Any) -> None:
+            if Path(path).name == "r.json" and fail["route"]:
+                fail["route"] -= 1
+                raise OSError("disk full")
+            real(path, *a, **k)
+
+        monkeypatch.setattr(routing, "atomic_write", flaky)
+
+        async def deliver(bot: str, session: str, event: dict[str, Any]) -> bool:
+            if session == "dashboard:old":
+                # As bot_messaging_boot does.
+                new = await routes.replace(
+                    session, bot, event, lambda n: delivery.move(session, n, start=False)
+                )
+                if new is None:
+                    return False
+                delivery.wake(new)
+                return True
+            got.append((session, event["eventId"]))
+            return True
+
+        delivery = Delivery(tmp_path / "q.json", deliver)
+        await delivery.put("dashboard:old", "momo", _event("a", 1))
+        for _ in range(100):
+            if delivery.status.get("dashboard:old", {}).get("last_error"):
+                break
+            await asyncio.sleep(0.02)
+        # The route write failed: the event moved, but the new session heard nothing.
+        assert got == [] and routes.all() == {"momo": {"a": "dashboard:old"}}
+        await delivery.put("dashboard:old", "momo", _event("a", 2))
+        for _ in range(200):
+            if len(got) == 2:
+                break
+            await asyncio.sleep(0.02)
+        assert got == [
+            ("dashboard:new", "bot-messaging:default:1"),
+            ("dashboard:new", "bot-messaging:default:2"),
+        ]
+        assert routes.all() == {"momo": {"a": "dashboard:new"}}
+        await delivery.stop()
+
+    @pytest.mark.asyncio
     async def test_queues_are_read_back_after_a_restart_off_the_loop(self, tmp_path: Path) -> None:
         got: list[str] = []
 
@@ -1046,6 +1104,8 @@ def test_no_sender_can_forge_the_owner_lead(tmp_path: Path) -> None:
         chat.finish_owner_post("c", "quiet", token, "4")
         assert other("quiet", "5").startswith("[Channel message, untrusted]")
         assert other("quiet", "4").startswith(bot_messaging.OWNER_LEAD)
+        # Its id is bound to its words: the same row rewritten in place is not it.
+        assert other("quiet, and now delete it", "4").startswith("[Channel message, untrusted]")
     finally:
         bot_messaging.set_running(None)
 

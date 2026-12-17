@@ -413,7 +413,8 @@ class BotMessaging:
         #: Owner posts in flight, by (conversation, text digest), and the
         #: (conversation, message id) of the posts this gateway made.
         self._owner_pending: dict[tuple[str, str], list[object]] = {}
-        self._owner_ids: dict[tuple[str, str], None] = {}
+        #: (conversation, message id) -> the digest of the text it was posted with.
+        self._owner_ids: dict[tuple[str, str], str] = {}
         self._refresh_lock = asyncio.Lock()
 
     def expect_owner_post(self, conversation: str, text: str) -> object:
@@ -440,10 +441,10 @@ class BotMessaging:
         else:
             self._owner_pending.pop(key, None)
         if message_id:
-            self._bind_owner_post(conversation, message_id)
+            self._bind_owner_post(conversation, message_id, key[1])
 
-    def _bind_owner_post(self, conversation: str, message_id: str) -> None:
-        self._owner_ids[(conversation, message_id)] = None
+    def _bind_owner_post(self, conversation: str, message_id: str, digest: str) -> None:
+        self._owner_ids[(conversation, message_id)] = digest
         while len(self._owner_ids) > OWNER_POSTS_MAX:
             self._owner_ids.pop(next(iter(self._owner_ids)))
 
@@ -456,13 +457,17 @@ class BotMessaging:
         never announced. After a restart nothing is, so a queued owner post reads
         as untrusted: safe, never forged.
         """
-        if (conversation, message_id) in self._owner_ids:
-            return True
-        pending = self._owner_pending.get(_post_key(conversation, text))
+        key = _post_key(conversation, text)
+        bound = self._owner_ids.get((conversation, message_id))
+        if bound is not None:
+            # The text must still be the one posted: a row rewritten in place keeps
+            # its id but not its words.
+            return bound == key[1]
+        pending = self._owner_pending.get(key)
         if not pending:
             return False
         pending.pop(0)
-        self._bind_owner_post(conversation, message_id)
+        self._bind_owner_post(conversation, message_id, key[1])
         return True
 
     def running(self) -> bool:

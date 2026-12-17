@@ -86,7 +86,8 @@ longer its parent.
   cursor and offers the event again, and no taken event is dropped. A channel
   session the owner closed is not waited on: the channel gets a new session
   (`Routes.replace`), the closed one's whole queue moves to it in order
-  (`Delivery.move`), and then the route changes. The route and queue files are
+  (`Delivery.move`), the route changes, and only then does the new session's
+  delivery start (`Delivery.wake`). The route and queue files are
   read off the event loop (`Routes.load`, `Delivery.resume`). Each
   delivery asks the same `channels` policy and posture leaf as any channel
   server's (`boot.admit`). A membership change reaches no session. The way out is
@@ -117,8 +118,9 @@ longer its parent.
   from a Bot's shell, so the lead also needs the gateway's own record of the post:
   the owner's route announces it before posting (`BotMessaging.expect_owner_post`),
   the post's id is bound by its first event or when the call returns, whichever is
-  first (`is_owner_post`, `finish_owner_post`), and the announcement ends with the
-  call. A row naming
+  first (`is_owner_post`, `finish_owner_post`), together with the digest of its
+  text, so a row rewritten in place under that id is not the owner's; the
+  announcement ends with the call. A row naming
   `owner` that the gateway never posted, and any owner post queued across a
   restart, reads as untrusted. The lead goes only to a
   message whose sender is the person `owner` (`sender_kind`), no Bot record takes
