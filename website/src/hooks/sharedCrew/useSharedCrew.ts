@@ -70,6 +70,12 @@ export function useSharedCrewPeople(enabled = true, { fetchOnMount = true }: { f
   return useQuery({ queryKey: sharedCrewKeys.people, queryFn: () => timedPoll(PEOPLE_POLL_ID, () => api.sharedCrewPeople()), enabled, retry: false, refetchOnMount: fetchOnMount, retryOnMount: fetchOnMount })
 }
 
+/** The gateway refused the read because the dashboard session does not
+ *  authenticate (`ApiError.authRequired`). Duck-typed, so a suite that mocks
+ *  `api/client` and rejects with a plain object is read the same way. */
+const refusedForSignIn = (error: unknown): boolean =>
+  (error as { authRequired?: unknown } | null)?.authRequired === true
+
 /** Whether this tab is NOT the Crew owner, from `/api/auth/me`'s `owner_ok`, read
  *  whatever the Shared Crew preview is (a relay teammate is admitted with it off
  *  too). `notOwner` is `false` until the gateway says so, so the owner's view
@@ -78,10 +84,28 @@ export function useSharedCrewPeople(enabled = true, { fetchOnMount = true }: { f
  *  state: true only once the gateway said this tab clears the owner gate.
  *  `failed` is a read that failed with no answer yet: a refetch that fails after
  *  one answered keeps that answer (react-query holds `data`), so it is not.
+ *  `signInNeeded` is a `failed` read the gateway refused because this browser
+ *  is not signed in: the session-expired banner names that cause and its fix.
+ *  Such a refusal is asked once more, since the client may be renewing a
+ *  lapsed cookie silently right then; when it cannot, the banner is up by the
+ *  time the retry answers.
  *  `client` names the cache for a caller that may render outside the provider. */
 export function useViewerIsNotOwner(client?: QueryClient) {
-  const query = useQuery({ queryKey: [...sharedCrewKeys.viewer, 'owner-ok'], queryFn: () => api.viewerOwnerOk(), staleTime: 60_000, retry: false }, client)
-  return { notOwner: query.data === false, owner: query.data === true, failed: query.data === undefined && !!query.error, error: query.error, retry: query.refetch }
+  const query = useQuery({
+    queryKey: [...sharedCrewKeys.viewer, 'owner-ok'],
+    queryFn: () => api.viewerOwnerOk(),
+    staleTime: 60_000,
+    retry: (failureCount, error) => failureCount < 1 && refusedForSignIn(error),
+  }, client)
+  const failed = query.data === undefined && !!query.error
+  return {
+    notOwner: query.data === false,
+    owner: query.data === true,
+    failed,
+    signInNeeded: failed && refusedForSignIn(query.error),
+    error: query.error,
+    retry: query.refetch,
+  }
 }
 
 /** A teammate's own principal for the account surfaces, read only once

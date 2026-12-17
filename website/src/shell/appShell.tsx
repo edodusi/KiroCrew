@@ -527,13 +527,26 @@ export function useAppShell() {
   // them shut: the host's first run is not theirs to answer. Unconfirmed also
   // counts as unread, so the tour this browser's flags would seed waits too.
   // A failed check is said, with a retry, wherever first run is still owed.
+  // Except while this browser is not signed in: the session-expired banner
+  // already names that cause and its one fix, and Try again cannot answer
+  // until the sign-in is done. Read off the failure as well as the banner, so
+  // closing the banner with its X does not bring the wrong cause back. The
+  // check is asked again once the sign-in works (`mc-auth-recovered`).
   const ownerCheck = useViewerIsNotOwner()
+  const { signInNeeded: ownerCheckNeedsSignIn, retry: rereadOwnerCheck } = ownerCheck
+  useEffect(() => {
+    if (!ownerCheckNeedsSignIn) return
+    const onRecovered = () => { void rereadOwnerCheck() }
+    window.addEventListener('mc-auth-recovered', onRecovered)
+    return () => window.removeEventListener('mc-auth-recovered', onRecovered)
+  }, [ownerCheckNeedsSignIn, rereadOwnerCheck])
   const hostFlagsReady = themeBootReady && (themeBootRead || onboarded)
   const firstRun = useFirstRunChapters({
     onboarded, importOnboarded,
     themeBootReady: hostFlagsReady && ownerCheck.owner,
     hostStateUnread: (themeBootReady && !themeBootRead && !onboarded) || !ownerCheck.owner,
-    ownerCheckFailed: ownerCheck.failed && hostFlagsReady && (!importOnboarded || !onboarded),
+    ownerCheckFailed: ownerCheck.failed && !authRequired && !ownerCheckNeedsSignIn
+      && hostFlagsReady && (!importOnboarded || !onboarded),
     retryOwnerCheck: ownerCheck.retry,
     markOnboarded,
   })
