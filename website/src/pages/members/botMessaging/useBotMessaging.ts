@@ -69,6 +69,14 @@ export function useMessages(id: string) {
   return useQuery({ queryKey: keys.messages(id), queryFn: () => botMessagingApi.listMessages(id), enabled: on }).data ?? []
 }
 
+/** Whether the last read of the channel list, or of channel *id*'s messages, failed. */
+export function useBotMessagingReadFailed(id: string | null): boolean {
+  const on = useBotMessagingOn()
+  const conversations = useQuery({ queryKey: keys.conversations, queryFn: () => botMessagingApi.listConversations(), enabled: on })
+  const messages = useQuery({ queryKey: keys.messages(id ?? ''), queryFn: () => botMessagingApi.listMessages(id ?? ''), enabled: on && !!id })
+  return conversations.isError || (!!id && messages.isError)
+}
+
 export function useBotMessagingStatus() {
   const on = useBotMessagingOn()
   return useQuery({ queryKey: keys.status, queryFn: () => botMessagingApi.getStatus(), enabled: on }).data

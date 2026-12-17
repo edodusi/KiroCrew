@@ -3857,7 +3857,13 @@
       "cancel": "Cancel",
       "create": "Create",
       "back_to_bot": "Back to {{name}}",
-      "bots": "Bots"
+      "bots": "Bots",
+      "read_failed": "Could not load this channel.",
+      "send_failed": "Not sent. Your message is still in the box.",
+      "action_failed": "That did not go through. Try again.",
+      "create_failed": "Could not make the channel. Try again.",
+      "more_reactions": "More reactions",
+      "reactions_more": "+{{n}}"
     },
     "agentsPage": {
       "failed": "Failed"

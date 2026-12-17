@@ -21319,7 +21319,13 @@
       "cancel": "रद्द करें",
       "create": "बनाएँ",
       "back_to_bot": "{{name}} पर वापस जाएँ",
-      "bots": "Bot"
+      "bots": "Bot",
+      "read_failed": "यह चैनल लोड नहीं हो सका।",
+      "send_failed": "नहीं भेजा गया। आपका संदेश अभी भी बॉक्स में है।",
+      "action_failed": "यह नहीं हो पाया। फिर से कोशिश करें।",
+      "create_failed": "चैनल नहीं बन सका। फिर से कोशिश करें।",
+      "more_reactions": "और प्रतिक्रियाएँ",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {

@@ -21319,7 +21319,13 @@
       "cancel": "বাতিল",
       "create": "তৈরি করো",
       "back_to_bot": "{{name}}-এ ফিরে যাও",
-      "bots": "Bot"
+      "bots": "Bot",
+      "read_failed": "এই চ্যানেল লোড করা যায়নি।",
+      "send_failed": "পাঠানো হয়নি। তোমার বার্তা এখনও বাক্সে আছে।",
+      "action_failed": "এটা হয়নি। আবার চেষ্টা করো।",
+      "create_failed": "চ্যানেল বানানো যায়নি। আবার চেষ্টা করো।",
+      "more_reactions": "আরও প্রতিক্রিয়া",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {

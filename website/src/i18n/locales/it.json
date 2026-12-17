@@ -21831,7 +21831,13 @@
       "cancel": "Annulla",
       "create": "Crea",
       "back_to_bot": "Torna a {{name}}",
-      "bots": "Bot"
+      "bots": "Bot",
+      "read_failed": "Impossibile caricare questo canale.",
+      "send_failed": "Non inviato. Il messaggio è ancora nella casella.",
+      "action_failed": "Non è andato a buon fine. Riprova.",
+      "create_failed": "Impossibile creare il canale. Riprova.",
+      "more_reactions": "Altre reazioni",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {

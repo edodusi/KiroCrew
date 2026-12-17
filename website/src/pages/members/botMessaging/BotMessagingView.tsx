@@ -5,18 +5,29 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AtSign, Eye, Hash, HandHeart, Info, Lock, PartyPopper, Plus, ThumbsUp, X, type LucideIcon } from 'lucide-react'
+import { AtSign, Eye, Hash, HandHeart, Info, Lock, MoreHorizontal, PartyPopper, Plus, ThumbsUp, X, type LucideIcon } from 'lucide-react'
 
 import { Badge, Btn, Checkbox, Input, PanelSectionHeader, SendBtn } from '../../../components/ui'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../components/ui/dropdown-menu'
 import Clickable from '../../../components/Clickable'
 import CrewAvatar from '../../../components/CrewAvatar'
+import ErrorNotice from '../../../components/ErrorNotice'
 import Modal from '../../../components/Modal'
 import SegmentedControl from '../../../components/SegmentedControl'
 import { fmtNumber, fmtTime } from '../../../i18n/format'
 import { BOT_MESSAGING_MOCK, type Conversation as Channel, type Msg } from './botMessagingApi'
 import {
-  botMessagingView, useConversation, useBotMessagingActions, useBotMessagingStatus, useBotMessagingUsers, useBotMessagingView, useMessages,
+  botMessagingView, useConversation, useBotMessagingActions, useBotMessagingReadFailed, useBotMessagingStatus, useBotMessagingUsers, useBotMessagingView, useMessages,
 } from './useBotMessaging'
+
+/** An action whose failure the surface shows: `run` starts it, `failed` says it failed. */
+function useAction(): { failed: boolean; run: (p: Promise<unknown>) => void } {
+  const [failed, setFailed] = useState(false)
+  return {
+    failed,
+    run: p => { setFailed(false); p.catch(() => setFailed(true)) },
+  }
+}
 
 /** A channel's name; a DM's, the other members seen from `bot`. */
 function useTitle(c: Channel, bot: string | null): string {
@@ -90,13 +101,45 @@ function MessageText({ text }: { text: string }) {
   )
 }
 
-function MessageRow({ m, channelId }: { m: Msg; channelId: string }) {
+/** A row holds at most two buttons (website AUTOSDE `max-two-buttons-per-row`): past
+ *  two, the first stays and the rest go behind one "more" menu. */
+function splitForRow<T>(items: T[]): [T[], T[]] {
+  return items.length <= 2 ? [items, []] : [items.slice(0, 1), items.slice(1)]
+}
+
+function ReactionMenu({ label, trigger, items, onPick }: {
+  label: string
+  trigger: ReactNode
+  items: { emoji: string; text: string }[]
+  onPick: (emoji: string) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Btn aria-label={label} title={label} className="border-transparent px-1.5 py-0 text-[12px]" data-testid="bot-messaging-reaction-more">
+          {trigger}
+        </Btn>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {items.map(({ emoji, text }) => (
+          <DropdownMenuItem key={emoji} onSelect={() => onPick(emoji)}>
+            <ReactionGlyph name={emoji} /><span>{text}</span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function MessageRow({ m, channelId, run }: { m: Msg; channelId: string; run: (p: Promise<unknown>) => void }) {
   const { t } = useTranslation()
   const { me, name, isBot } = useBotMessagingUsers()
   const actions = useBotMessagingActions()
   if (m.system) return <div className="py-1.5 text-center text-[12px] text-muted" data-testid="bot-messaging-system">{m.text}</div>
   const reacts = Object.entries(m.reacts).filter(([, users]) => users.length > 0)
-  const toggle = (emoji: string) => void actions.toggleReaction(channelId, m.id, emoji, !!m.reacts[emoji]?.includes(me))
+  const toggle = (emoji: string) => run(actions.toggleReaction(channelId, m.id, emoji, !!m.reacts[emoji]?.includes(me)))
+  const [shownReacts, moreReacts] = splitForRow(reacts)
+  const [shownQuick, moreQuick] = splitForRow(QUICK_REACTIONS)
   return (
     <div className="group relative flex gap-2.5 rounded-lg px-2 py-2 hover:bg-bg-hover/50" data-testid="bot-messaging-message">
       <Face id={m.by} size={34} />
@@ -109,7 +152,7 @@ function MessageRow({ m, channelId }: { m: Msg; channelId: string }) {
         <MessageText text={m.text} />
         {reacts.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {reacts.map(([emoji, users]) => (
+            {shownReacts.map(([emoji, users]) => (
               <Btn
                 key={emoji}
                 aria-pressed={users.includes(me)}
@@ -121,15 +164,31 @@ function MessageRow({ m, channelId }: { m: Msg; channelId: string }) {
                 <ReactionGlyph name={emoji} /><span className="tabular-nums">{users.length}</span>
               </Btn>
             ))}
+            {moreReacts.length > 0 && (
+              <ReactionMenu
+                label={t('pages.botMessaging.more_reactions')}
+                trigger={t('pages.botMessaging.reactions_more', { n: moreReacts.length })}
+                items={moreReacts.map(([emoji, users]) => ({ emoji, text: `${users.length} · ${users.map(name).join(', ')}` }))}
+                onPick={toggle}
+              />
+            )}
           </div>
         )}
       </div>
       <div className="absolute right-2 -top-3 hidden gap-0.5 rounded-md border border-border bg-bg-elevated p-0.5 shadow-sm group-hover:flex group-focus-within:flex">
-        {QUICK_REACTIONS.map(emoji => (
+        {shownQuick.map(emoji => (
           <Btn key={emoji} aria-label={t('pages.botMessaging.react_quick', { emoji })} className="border-transparent px-1.5 py-0 text-[13px]" onClick={() => toggle(emoji)}>
             <ReactionGlyph name={emoji} />
           </Btn>
         ))}
+        {moreQuick.length > 0 && (
+          <ReactionMenu
+            label={t('pages.botMessaging.more_reactions')}
+            trigger={<MoreHorizontal className="lucide-inline" aria-hidden="true" />}
+            items={moreQuick.map(emoji => ({ emoji, text: t('pages.botMessaging.react_quick', { emoji }) }))}
+            onPick={toggle}
+          />
+        )}
       </div>
     </div>
   )
@@ -142,9 +201,11 @@ function Composer({ c, bot }: { c: Channel; bot: string }) {
   const [text, setText] = useState('')
   const [query, setQuery] = useState<string | null>(null)
   const [sel, setSel] = useState(0)
+  const [sending, setSending] = useState(false)
+  const [sendFailed, setSendFailed] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   const matches = useMemo(
-    () => query === null ? [] : c.members.filter(id => id !== me && name(id).toLowerCase().startsWith(query.toLowerCase())),
+    () => query === null ? [] : c.members.filter(id => id !== me && [name(id), id].some(s => s.toLowerCase().startsWith(query.toLowerCase()))),
     // `name` is rebuilt each render from the same users; the members and query decide.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [query, c.members, me],
@@ -161,21 +222,34 @@ function Composer({ c, bot }: { c: Channel; bot: string }) {
     const el = ref.current
     const caret = el?.selectionStart ?? text.length
     const start = text.lastIndexOf('@', caret - 1)
-    const next = `${text.slice(0, start)}@${name(id)} ${text.slice(caret)}`
+    // The id, not the name: the server finds a mention by the Bot's id, and a
+    // mentions-only Bot hears nothing else.
+    const next = `${text.slice(0, start)}@${id} ${text.slice(caret)}`
     setText(next)
     setQuery(null)
     el?.focus()
   }
-  const send = () => {
+  // The draft stays until the post is in: a failed send keeps it to retry.
+  const send = async () => {
     const v = text.trim()
-    if (!v) return
-    void actions.post(c.id, v)
-    setText('')
-    setQuery(null)
+    if (!v || sending) return
+    setSending(true)
+    setSendFailed(false)
+    try {
+      await actions.post(c.id, v)
+      setText('')
+      setQuery(null)
+    } catch {
+      setSendFailed(true)
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
     <div className="relative border-t border-border px-4 py-3">
+      {/* No hand-off: the unsent message is still in the box below. */}
+      <ErrorNotice variant="inline" message={sendFailed ? t('pages.botMessaging.send_failed') : null} className="mb-2" testId="bot-messaging-send-error" />
       {matches.length > 0 && (
         <div role="listbox" aria-label={t('pages.botMessaging.members')} className="absolute bottom-full left-4 mb-1 min-w-[240px] overflow-hidden rounded-lg border border-border bg-bg-elevated shadow-lg" data-testid="bot-messaging-autocomplete">
           {matches.map((id, k) => (
@@ -213,10 +287,10 @@ function Composer({ c, bot }: { c: Channel; bot: string }) {
               if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(matches[sel]); return }
               if (e.key === 'Escape') { setQuery(null); return }
             }
-            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
           }}
         />
-        <SendBtn onClick={send} disabled={!text.trim()}>{t('pages.botMessaging.send')}</SendBtn>
+        <SendBtn onClick={() => void send()} disabled={!text.trim() || sending}>{t('pages.botMessaging.send')}</SendBtn>
       </div>
     </div>
   )
@@ -237,6 +311,7 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
   const status = useBotMessagingStatus()
   const { me, users, name, isBot } = useBotMessagingUsers()
   const actions = useBotMessagingActions()
+  const action = useAction()
   const [adding, setAdding] = useState(false)
   useEffect(() => {
     if (!onClose) return undefined
@@ -249,6 +324,7 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
   const candidates = Object.keys(users).filter(id => !c.members.includes(id))
   return (
     <aside className={`flex flex-col gap-3 overflow-y-auto p-3 ${className}`} aria-label={t('pages.botMessaging.details')} data-testid="bot-messaging-info">
+      <ErrorNotice variant="inline" askAgent message={action.failed ? t('pages.botMessaging.action_failed') : null} testId="bot-messaging-info-error" />
       {onClose && (
         <div className="-mx-3 -mt-3 mb-1 flex h-[61px] shrink-0 items-center justify-between border-b border-border px-3">
           <span className="text-[13.5px] font-semibold text-text-strong">{t('pages.botMessaging.details')}</span>
@@ -274,7 +350,7 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
                 aria-label={t('pages.botMessaging.remove_member', { name: name(id) })}
                 title={t('pages.botMessaging.remove_member', { name: name(id) })}
                 className="border-transparent px-1 py-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                onClick={() => void actions.removeMember(c.id, id)}
+                onClick={() => action.run(actions.removeMember(c.id, id))}
                 data-testid="bot-messaging-remove-member"
               >
                 <X className="lucide-inline" aria-hidden="true" />
@@ -289,7 +365,7 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
             <Plus className="lucide-inline" aria-hidden="true" />{t('pages.botMessaging.add_member')}
           </Btn>
           {adding && candidates.map(id => (
-            <Clickable key={id} onClick={() => { void actions.addMember(c.id, id); setAdding(false) }} className="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] cursor-pointer hover:bg-bg-hover">
+            <Clickable key={id} onClick={() => { action.run(actions.addMember(c.id, id)); setAdding(false) }} className="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] cursor-pointer hover:bg-bg-hover">
               <Face id={id} size={20} />{name(id)}{isBot(id) && <BotTag />}
             </Clickable>
           ))}
@@ -303,7 +379,7 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
           layoutId={`bot-messaging-listen-${c.id}`}
           ariaLabel={t('pages.botMessaging.listens_to')}
           value={listen}
-          onChange={v => void actions.setListenMode(c.id, bot, v)}
+          onChange={v => action.run(actions.setListenMode(c.id, bot, v))}
           segments={[
             { key: 'all', label: t('pages.botMessaging.listen_all'), disabled: c.kind === 'dm' },
             { key: 'mentions', label: t('pages.botMessaging.listen_mentions'), disabled: c.kind === 'dm' },
@@ -327,7 +403,9 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
         <div className="rounded-lg border border-border bg-bg-elevated p-2.5" data-testid="bot-messaging-status">
           <InfoRow label={t('pages.botMessaging.chat_server')}><code className="font-mono">{status.server}</code></InfoRow>
           <InfoRow label={t('pages.botMessaging.cursor')}><span className="font-mono tabular-nums">{t('pages.botMessaging.cursor_value', { seq: status.seq })}</span></InfoRow>
-          <InfoRow label={t('pages.botMessaging.last_error')}>{status.lastError ?? t('pages.botMessaging.none')}</InfoRow>
+          {status.lastError
+            ? <ErrorNotice variant="inline" askAgent title={t('pages.botMessaging.last_error')} message={status.lastError} className="my-1" testId="bot-messaging-delivery-error" />
+            : <InfoRow label={t('pages.botMessaging.last_error')}>{t('pages.botMessaging.none')}</InfoRow>}
           <div className={`mt-1.5 flex items-center gap-1.5 text-[11.5px] ${status.connected ? 'text-ok-text' : 'text-danger-text'}`}>
             <span className={`h-2 w-2 rounded-full ${status.connected ? 'bg-ok' : 'bg-danger'}`} aria-hidden="true" />
             {status.connected ? t('pages.botMessaging.connected', { ms: status.lastDeliveryMs ?? 0 }) : t('pages.botMessaging.disconnected')}
@@ -367,6 +445,8 @@ function ConversationBody({ c, msgs, bot, onToggleInfo, infoOpen, headerLead }: 
 }) {
   const { t } = useTranslation()
   const title = useTitle(c, bot)
+  const readFailed = useBotMessagingReadFailed(c.id)
+  const action = useAction()
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={title} data-testid="bot-messaging-conversation">
       <header className="flex items-center gap-2 border-b border-border px-4 py-2.5" data-testid="bot-messaging-conversation-header">
@@ -381,8 +461,10 @@ function ConversationBody({ c, msgs, bot, onToggleInfo, infoOpen, headerLead }: 
           </Btn>
         )}
       </header>
+      <ErrorNotice variant="inline" askAgent message={readFailed ? t('pages.botMessaging.read_failed') : null} className="mx-4 mt-2" testId="bot-messaging-read-error" />
+      <ErrorNotice variant="inline" askAgent message={action.failed ? t('pages.botMessaging.action_failed') : null} className="mx-4 mt-2" testId="bot-messaging-action-error" />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3" aria-live="polite" data-testid="bot-messaging-messages">
-        {msgs.map(m => <MessageRow key={m.id} m={m} channelId={c.id} />)}
+        {msgs.map(m => <MessageRow key={m.id} m={m} channelId={c.id} run={action.run} />)}
       </div>
       <Composer key={c.id} c={c} bot={bot} />
     </section>
@@ -397,17 +479,19 @@ export function NewChannelDialog({ bot }: { bot: string | null }) {
   const [name, setName] = useState('')
   const [picked, setPicked] = useState<string[]>([])
   const [priv, setPriv] = useState(false)
-  const [error, setError] = useState(false)
+  // Why the last create failed: the name was taken, or anything else.
+  const [error, setError] = useState<'taken' | 'failed' | null>(null)
   const fixed = [me, ...(bot ? [bot] : [])]
-  const close = () => { botMessagingView.setNewOpen(false); setName(''); setPicked([]); setPriv(false); setError(false) }
+  const close = () => { botMessagingView.setNewOpen(false); setName(''); setPicked([]); setPriv(false); setError(null) }
   const toggle = (id: string) => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])
   const create = async () => {
     try {
       const c = await actions.createChannel({ name, members: [...fixed, ...picked], private: priv })
       close()
       botMessagingView.openChannel(c.id)
-    } catch {
-      setError(true)
+    } catch (e) {
+      // `createChannel` names a refused name `name_taken` or `bad_name`.
+      setError(e instanceof Error && (e.message === 'name_taken' || e.message === 'bad_name') ? 'taken' : 'failed')
     }
   }
   const pickRow = (kind: 'bot' | 'person') => (
@@ -442,9 +526,14 @@ export function NewChannelDialog({ bot }: { bot: string | null }) {
       <div className="flex flex-col gap-3" data-testid="bot-messaging-new-dialog">
         <label className="flex flex-col gap-1 text-[12.5px] text-muted">
           {t('pages.botMessaging.new_name')}
-          <Input value={name} onChange={e => { setName(e.target.value); setError(false) }} placeholder={t('pages.botMessaging.new_name_placeholder')} autoFocus />
+          <Input value={name} onChange={e => { setName(e.target.value); setError(null) }} placeholder={t('pages.botMessaging.new_name_placeholder')} autoFocus />
         </label>
-        {error && <p className="text-[12.5px] text-danger-text" role="alert">{t('pages.botMessaging.new_name_taken')}</p>}
+        {/* No hand-off: the half-filled dialog would be lost. */}
+        <ErrorNotice
+          variant="inline"
+          message={error === 'taken' ? t('pages.botMessaging.new_name_taken') : error === 'failed' ? t('pages.botMessaging.create_failed') : null}
+          testId="bot-messaging-create-error"
+        />
         <div className="flex flex-col gap-1 text-[12.5px] text-muted">{t('pages.botMessaging.new_bots')}{pickRow('bot')}</div>
         <div className="flex flex-col gap-1 text-[12.5px] text-muted">{t('pages.botMessaging.new_people')}{pickRow('person')}</div>
         <label className="flex items-center gap-2 text-[13px] text-text">
@@ -469,7 +558,7 @@ export function ChannelPane({ bot, channelId, headerLead }: { bot: string; chann
           channelId={channelId}
           bot={bot}
           onClose={() => setInfoOpen(false)}
-          className="absolute bottom-0 right-0 top-0 z-10 w-[340px] border-l border-border bg-bg-elevated shadow-lg"
+          className="absolute bottom-0 right-0 top-0 z-10 w-full max-w-[340px] border-l border-border bg-bg-elevated shadow-lg"
         />
       )}
     </div>

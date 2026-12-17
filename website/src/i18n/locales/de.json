@@ -21319,7 +21319,13 @@
       "cancel": "Abbrechen",
       "create": "Erstellen",
       "back_to_bot": "Zurück zu {{name}}",
-      "bots": "Bots"
+      "bots": "Bots",
+      "read_failed": "Dieser Kanal konnte nicht geladen werden.",
+      "send_failed": "Nicht gesendet. Deine Nachricht steht noch im Feld.",
+      "action_failed": "Das hat nicht geklappt. Versuche es erneut.",
+      "create_failed": "Der Kanal konnte nicht erstellt werden. Versuche es erneut.",
+      "more_reactions": "Weitere Reaktionen",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {

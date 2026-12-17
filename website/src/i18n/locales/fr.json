@@ -21831,7 +21831,13 @@
       "cancel": "Annuler",
       "create": "Créer",
       "back_to_bot": "Retour à {{name}}",
-      "bots": "Bots"
+      "bots": "Bots",
+      "read_failed": "Impossible de charger ce canal.",
+      "send_failed": "Non envoyé. Votre message est toujours dans la zone.",
+      "action_failed": "Cela n’a pas abouti. Réessayez.",
+      "create_failed": "Impossible de créer le canal. Réessayez.",
+      "more_reactions": "Plus de réactions",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {

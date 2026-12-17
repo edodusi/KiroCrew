@@ -22343,7 +22343,13 @@
       "cancel": "Отмена",
       "create": "Создать",
       "back_to_bot": "Назад к {{name}}",
-      "bots": "Bot"
+      "bots": "Bot",
+      "read_failed": "Не удалось загрузить канал.",
+      "send_failed": "Не отправлено. Сообщение осталось в поле.",
+      "action_failed": "Не получилось. Попробуйте ещё раз.",
+      "create_failed": "Не удалось создать канал. Попробуйте ещё раз.",
+      "more_reactions": "Другие реакции",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {

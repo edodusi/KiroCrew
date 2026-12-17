@@ -20807,7 +20807,13 @@
       "cancel": "취소",
       "create": "만들기",
       "back_to_bot": "{{name}}(으)로 돌아가기",
-      "bots": "Bot"
+      "bots": "Bot",
+      "read_failed": "이 채널을 불러오지 못했습니다.",
+      "send_failed": "보내지 못했습니다. 메시지는 입력란에 남아 있습니다.",
+      "action_failed": "처리되지 않았습니다. 다시 시도하세요.",
+      "create_failed": "채널을 만들지 못했습니다. 다시 시도하세요.",
+      "more_reactions": "다른 반응",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {

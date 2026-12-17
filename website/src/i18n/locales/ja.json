@@ -20807,7 +20807,13 @@
       "cancel": "キャンセル",
       "create": "作成",
       "back_to_bot": "{{name}} に戻る",
-      "bots": "Bot"
+      "bots": "Bot",
+      "read_failed": "このチャンネルを読み込めませんでした。",
+      "send_failed": "送信されませんでした。メッセージは入力欄に残っています。",
+      "action_failed": "うまくいきませんでした。もう一度お試しください。",
+      "create_failed": "チャンネルを作成できませんでした。もう一度お試しください。",
+      "more_reactions": "ほかのリアクション",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {

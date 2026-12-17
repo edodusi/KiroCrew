@@ -22041,7 +22041,13 @@
       "cancel": "İptal",
       "create": "Oluştur",
       "back_to_bot": "{{name}} adlı Bot'a dön",
-      "bots": "Bot'lar"
+      "bots": "Bot'lar",
+      "read_failed": "Bu kanal yüklenemedi.",
+      "send_failed": "Gönderilmedi. Mesajın hâlâ kutuda.",
+      "action_failed": "Bu olmadı. Yeniden dene.",
+      "create_failed": "Kanal oluşturulamadı. Yeniden dene.",
+      "more_reactions": "Daha fazla tepki",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {

@@ -21831,7 +21831,13 @@
       "cancel": "Cancelar",
       "create": "Crear",
       "back_to_bot": "Volver a {{name}}",
-      "bots": "Bots"
+      "bots": "Bots",
+      "read_failed": "No se pudo cargar este canal.",
+      "send_failed": "No se envió. Tu mensaje sigue en el cuadro.",
+      "action_failed": "No se pudo hacer. Inténtalo de nuevo.",
+      "create_failed": "No se pudo crear el canal. Inténtalo de nuevo.",
+      "more_reactions": "Más reacciones",
+      "reactions_more": "+{{n}}"
     }
   },
   "privacyDisclosure": {
