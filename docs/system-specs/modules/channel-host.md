@@ -81,9 +81,13 @@ longer its parent.
   channel per Bot, opened with `session_create` and the Bot's own chat as the
   caller, so the Bot's memory and rules apply (`<data home>/channel-host/bot-messaging/routes.json`). The shim takes an event once it is in that session's queue
   (`routing.Delivery`, written off the event loop to `<data home>/channel-host/queues/<server>.json`); each session drains its
-  own queue with back-off, so a busy session holds back only its own channel. A full
-  queue (`routing.QUEUE_MAX`) or a failed write takes nothing: the shim keeps its
-  cursor and offers the event again, and no taken event is dropped. A channel
+  own queue with back-off, so a busy session holds back only its own channel. A
+  failed write takes nothing: the shim keeps its cursor and offers the event again.
+  A full queue (`routing.QUEUE_MAX`) takes the event without queueing it, since a
+  refusal would stop the Bot's one feed and every other channel with it; once the
+  queue drains the session gets one note of how many it missed, which its
+  `read_history` holds. A route write that fails mid-replacement moves the backlog
+  back to the front of the old queue, whose drain retries the replacement. A channel
   session the owner closed is not waited on: the channel gets a new session
   (`Routes.replace`), the closed one's whole queue moves to it in order
   (`Delivery.move`), the route changes, and only then does the new session's

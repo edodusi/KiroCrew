@@ -363,7 +363,13 @@ class TestRouting:
         async def deliver(bot: str, session: str, event: dict[str, Any]) -> bool:
             if session in gone:
                 # As bot_messaging_boot does: the whole backlog moves, then the route.
-                new = await routes.replace(session, bot, event, lambda n: delivery.move(session, n))
+                new = await routes.replace(
+                    session,
+                    bot,
+                    event,
+                    lambda n: delivery.move(session, n),
+                    lambda n: delivery.move(n, session, front=True),
+                )
                 # A new event arrives while the move runs: it follows the old route.
                 await delivery.put(
                     await routes.route(bot, _event("a", 3)) or "", bot, _event("a", 3)
@@ -418,7 +424,11 @@ class TestRouting:
             if session == "dashboard:old":
                 # As bot_messaging_boot does.
                 new = await routes.replace(
-                    session, bot, event, lambda n: delivery.move(session, n, start=False)
+                    session,
+                    bot,
+                    event,
+                    lambda n: delivery.move(session, n, start=False),
+                    lambda n: delivery.move(n, session, start=False, front=True),
                 )
                 if new is None:
                     return False
@@ -433,7 +443,8 @@ class TestRouting:
             if delivery.status.get("dashboard:old", {}).get("last_error"):
                 break
             await asyncio.sleep(0.02)
-        # The route write failed: the event moved, but the new session heard nothing.
+        # The route write failed: the new session heard nothing, and the event went
+        # back to the old queue, whose drain retries the replacement by itself.
         assert got == [] and routes.all() == {"momo": {"a": "dashboard:old"}}
         await delivery.put("dashboard:old", "momo", _event("a", 2))
         for _ in range(200):
@@ -467,32 +478,35 @@ class TestRouting:
         await again.stop()
 
     @pytest.mark.asyncio
-    async def test_a_full_queue_refuses_new_events_and_drops_none(
+    async def test_a_full_queue_skips_without_stalling_and_tells_the_session(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        # A refusal would stop the Bot's whole feed, its other channels included.
         from kiro_crew.channel_host import routing
 
         monkeypatch.setattr(routing, "QUEUE_MAX", 2)
-        got: list[str] = []
+        got: list[tuple[str, str]] = []
         held = asyncio.Event()
 
         async def deliver(bot: str, session: str, event: dict[str, Any]) -> bool:
             await held.wait()
-            got.append(event["eventId"])
+            got.append((session, event["data"].get("text") or event["eventId"]))
             return True
 
         delivery = Delivery(tmp_path / "q.json", deliver)
         assert await delivery.put("dashboard:a", "momo", _event("a", 1)) is True
         assert await delivery.put("dashboard:a", "momo", _event("a", 2)) is True
-        assert await delivery.put("dashboard:a", "momo", _event("a", 3)) is False
+        assert await delivery.put("dashboard:a", "momo", _event("a", 3)) is True  # skipped
+        assert await delivery.put("dashboard:b", "momo", _event("b", 4)) is True  # flows
         held.set()
-        for _ in range(100):
-            if len(got) == 2:
+        for _ in range(200):
+            if len(got) == 4:
                 break
             await asyncio.sleep(0.02)
-        # The first two arrive in order; the refused one is the shim's to offer again.
-        assert got == ["bot-messaging:default:1", "bot-messaging:default:2"]
-        assert await delivery.put("dashboard:a", "momo", _event("a", 3)) is True
+        to_a = [t for s, t in got if s == "dashboard:a"]
+        assert len(to_a) == 3 and "1 messages arrived while this session was busy" in to_a[2]
+        assert [s for s, _t in got].count("dashboard:b") == 1
+        assert len(delivery.queues["dashboard:a"]) == 0
         await delivery.stop()
 
 
@@ -934,6 +948,16 @@ class TestRoutes:
         out = message({**row, "event": "member.added", "member": "momo"})
         assert out["text"] == "" and out["system"] is True
         assert out["event"] == {"type": "member.added", "member": "momo", "by": "owner"}
+
+    @pytest.mark.asyncio
+    async def test_adding_a_member_already_in_still_repairs_who_holds_the_tools(
+        self, client: Any
+    ) -> None:
+        # A retry after a refresh that failed must not answer 204 with the tools stale.
+        r = await client.put("/v1/crew/bot-messaging/conversations/launch/members/momo")
+        assert r.status == 204
+        assert [t for t, _a in client.chat.calls if t == "add_member"] == []
+        assert client.chat.refreshed == 1
 
     @pytest.mark.asyncio
     async def test_a_listen_mode_that_is_not_a_string_is_a_400(self, client: Any) -> None:

@@ -106,7 +106,11 @@ async def _run_bot_messaging(orch: Any, permitted: Callable[[str], bool], chat: 
             # and this session's whole queue, this event first, moves to it in order.
             delivery = host.deliveries[server]
             target = await chat.routes.replace(
-                session_key, bot, event, lambda new: delivery.move(session_key, new, start=False)
+                session_key,
+                bot,
+                event,
+                lambda new: delivery.move(session_key, new, start=False),
+                lambda new: delivery.move(new, session_key, start=False, front=True),
             )
             if target is None:
                 return False

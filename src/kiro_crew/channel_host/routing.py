@@ -10,8 +10,10 @@ The shim takes an event as soon as it is in the right session's queue
 (:class:`Delivery`), so a busy or refusing session holds only its own queue:
 the Bot's other channels keep flowing. Each queue is written to disk before the
 shim's cursor moves past its event, so a restart loses nothing; an event id
-already queued is dropped, so a re-poll doubles nothing. A full queue, or a write
-that fails, takes nothing: the shim keeps its cursor and offers the event again.
+already queued is dropped, so a re-poll doubles nothing. A write that fails takes
+nothing: the shim keeps its cursor and offers the event again. A full queue takes
+the event without queueing it, so the Bot's other channels never wait on it, and
+tells its session how many it missed once it drains; the chat's history has them.
 """
 
 from __future__ import annotations
@@ -37,9 +39,8 @@ RETRY_FIRST_SECS = 0.5
 RETRY_CAP_SECS = 30.0
 #: Event ids remembered per session to drop a re-poll's copy.
 SEEN_MAX = 2_000
-#: Events queued per session; past it new events are refused (left for the shim to
-#: offer again), so a session closed for good cannot grow its queue without end
-#: and no taken event is dropped.
+#: Events queued per session; past it new events are counted, not queued, so a
+#: session that never takes them cannot grow its queue without end.
 QUEUE_MAX = 1_000
 BUSY_TEXT = "the session did not take the message (busy, closed or not open)"
 
@@ -93,6 +94,7 @@ class Routes:
         bot: str,
         event: dict[str, Any],
         move: Callable[[str], Awaitable[None]],
+        unmove: Callable[[str], Awaitable[None]],
     ) -> str | None:
         """Give *event*'s channel a new session in place of *old*, a session that is gone.
 
@@ -117,7 +119,13 @@ class Routes:
                 return None
             self._unsaved[(bot, channel)] = key
             await move(key)
-            await self._publish(bot, channel, key)
+            try:
+                await self._publish(bot, channel, key)
+            except BaseException:
+                # The route did not land: the backlog goes back to the front of the
+                # old queue, whose drain retries this whole replacement.
+                await unmove(key)
+                raise
         logger.info("channel host: bot_messaging session %s is gone; %s replaces it", old, key)
         return key
 
@@ -180,6 +188,9 @@ class Delivery:
         self._running: dict[str, asyncio.Task[None]] = {}
         self._wake: dict[str, asyncio.Event] = {}
         self._save_lock = asyncio.Lock()
+        #: Per session whose queue was full: ``{bot, count, event}``, the events taken
+        #: but not queued, told to the session once its queue drains.
+        self.skipped: dict[str, dict[str, Any]] = {}
         #: Event ids whose queue write is under way.
         self._writing: set[str] = set()
 
@@ -217,8 +228,13 @@ class Delivery:
         if event_id and event_id in self._writing:
             return False  # its first write has not finished: offered again
         if len(queue) >= QUEUE_MAX:
-            logger.warning("channel host: queue of %r is full; the event waits", session_key)
-            return False
+            # Taken, not queued: refusing would stop the Bot's whole feed, every
+            # other channel included. The message stays in the chat's history, and
+            # the session is told how many it missed once its queue drains.
+            logger.warning("channel host: queue of %r is full; an event is skipped", session_key)
+            skipped = self.skipped.setdefault(session_key, {"bot": bot, "count": 0, "event": event})
+            skipped["count"] += 1
+            return True
         item = {"bot": bot, "event": event, "queued_at": time.time()}
         self._writing.add(event_id)
         try:
@@ -272,6 +288,8 @@ class Delivery:
                     pending=len(queue),
                 )
                 delay = RETRY_FIRST_SECS
+                if not queue:
+                    await self._queue_skipped_note(session_key)
                 continue
             row["last_error"] = error
             wake = self._wake.setdefault(session_key, asyncio.Event())
@@ -283,6 +301,31 @@ class Delivery:
                 pass
             delay = min(delay * 2, RETRY_CAP_SECS)
         row["pending"] = 0
+
+    async def _queue_skipped_note(self, session_key: str) -> None:
+        """Queue one note for the events a full queue skipped, if there were any."""
+        skipped = self.skipped.pop(session_key, None)
+        if not skipped:
+            return
+        data = dict(skipped["event"].get("data") or {})
+        note = {
+            "eventId": "",
+            "name": "message.received",
+            "data": {
+                "kind": "notice",
+                "conversation_id": data.get("conversation_id", ""),
+                "message_id": "",
+                "user_id": "channel-host",
+                "text": f"{skipped['count']} messages arrived while this session was busy and "
+                "were not delivered one by one; read_history has them.",
+            },
+        }
+        item = {"bot": skipped["bot"], "event": note, "queued_at": time.time()}
+        try:
+            await self._commit((session_key, item))
+        except Exception:  # noqa: BLE001 - kept to tell on the next drain
+            logger.exception("channel host: queue write for %r failed", session_key)
+            self.skipped[session_key] = skipped
 
     async def resume(self) -> None:
         """Read the queues left from before a restart, off the loop, and start each."""
@@ -299,20 +342,26 @@ class Delivery:
         if self.queues.get(session_key):
             self._start(session_key)
 
-    async def move(self, old: str, new: str, *, start: bool = True) -> None:
+    async def move(self, old: str, new: str, *, start: bool = True, front: bool = False) -> None:
         """Move *old*'s whole queue, in order, behind *new*'s; on disk first.
 
         *start* False leaves *new*'s delivery to the caller's :meth:`wake`, for a
         session that must be fully set up (its route on disk) before it hears.
+        *front* puts the moved events ahead of *new*'s own instead (an undone move).
         """
         async with self._save_lock:
             moving = list(self.queues.get(old, []))
-            queues = {**self.queues, old: [], new: [*self.queues.get(new, []), *moving]}
+            kept = list(self.queues.get(new, []))
+            joined = [*moving, *kept] if front else [*kept, *moving]
+            queues = {**self.queues, old: [], new: joined}
             await asyncio.to_thread(
                 atomic_write, self.path, json.dumps(queues), restrict_to_owner=True
             )
             del self.queues.setdefault(old, [])[: len(moving)]
-            self.queues.setdefault(new, []).extend(moving)
+            if front:
+                self.queues.setdefault(new, [])[:0] = moving
+            else:
+                self.queues.setdefault(new, []).extend(moving)
         if moving and start:
             self._start(new)
 
