@@ -253,22 +253,34 @@ def _react(remove: bool) -> Callable[[web.Request], Awaitable[web.Response]]:
     return handler
 
 
-async def _add(channel: str, who: str) -> None:
+async def _resolve(who: list[str]) -> dict[str, str]:
+    """``{id: kind}`` for each of *who*, each Bot made ready on the server; 404 for one unknown.
+
+    Asked before anything is written, so a stale id changes nothing.
+    """
     chat = _chat()
     _me, users = await asyncio.to_thread(_users_now)
-    user = users.get(who)
-    if user is None:
-        raise _Refused(404, "not_found", f"no person or Bot {who!r}")
-    if user["kind"] == "bot":
+    missing = [w for w in who if w not in users]
+    if missing:
+        raise _Refused(404, "not_found", f"no person or Bot {missing[0]!r}")
+    kinds = {w: str(users[w]["kind"]) for w in who}
+    bots = [w for w in who if kinds[w] == "bot"]
+    if bots:
         from kiro_crew.channel_host import bot_messaging
         from kiro_crew.config.loader import KiroCrewConfig
 
         names = await asyncio.to_thread(lambda: bot_messaging.bots_of(KiroCrewConfig.load()))
-        try:
-            await chat.ensure_bot(who, names[who])  # a Bot made since the chat started
-        except OSError as exc:
-            raise _Refused(503, "instance_unavailable", str(exc)) from None
-    await _call("add_member", {"conversation": channel, "member": who, "kind": user["kind"]})
+        for bot in bots:
+            try:
+                await chat.ensure_bot(bot, names[bot])  # a Bot made since the chat started
+            except OSError as exc:
+                raise _Refused(503, "instance_unavailable", str(exc)) from None
+    return kinds
+
+
+async def _add(channel: str, who: str) -> None:
+    kind = (await _resolve([who]))[who]
+    await _call("add_member", {"conversation": channel, "member": who, "kind": kind})
 
 
 async def _create_channel(request: web.Request) -> web.Response:
@@ -281,9 +293,12 @@ async def _create_channel(request: web.Request) -> web.Response:
     channel = _CHANNEL_NAME_JUNK.sub("-", name.lower()).strip("-")[:80]
     if not channel:
         raise _Refused(400, "invalid_request", "the name holds no letter or digit")
+    # Every member is resolved first: a Bot removed since the dialog loaded refuses
+    # the request before the channel takes its name.
+    kinds = await _resolve(list(dict.fromkeys([_owner(), *members])))
     await _call("create_channel", {"conversation": channel, "private": private})
-    for who in dict.fromkeys([_owner(), *members]):
-        await _add(channel, who)
+    for who, kind in kinds.items():
+        await _call("add_member", {"conversation": channel, "member": who, "kind": kind})
     await _chat().refresh_members()
     rows = (await _call("list_channels", {"person": _owner()}))["channels"]
     row = next(r for r in rows if r["id"] == channel)

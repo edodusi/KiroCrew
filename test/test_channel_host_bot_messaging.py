@@ -705,6 +705,16 @@ class TestRoutes:
         assert (r.status, (await r.json())["error"]["code"]) == (400, "invalid_request")
 
     @pytest.mark.asyncio
+    async def test_a_new_channel_with_an_unknown_member_writes_nothing(self, client: Any) -> None:
+        # A Bot removed since the dialog loaded: refused before the channel takes its name.
+        r = await client.post(
+            "/v1/crew/bot-messaging/channels",
+            json={"name": "launch", "members": ["momo", "gone"], "private": False},
+        )
+        assert (r.status, (await r.json())["error"]["code"]) == (404, "not_found")
+        assert [t for t, _a in client.chat.calls if t in ("create_channel", "add_member")] == []
+
+    @pytest.mark.asyncio
     async def test_with_the_preview_off_every_route_is_404_for_everyone(self, client: Any) -> None:
         client.preview["on"] = False
         for who in (OWNER_ID, "U_SOMEONE_ELSE"):
