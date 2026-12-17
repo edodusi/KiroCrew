@@ -503,12 +503,13 @@ function ConversationBody({ c, msgs, bot, onToggleInfo, infoOpen, headerLead, no
     <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={title} data-testid="bot-messaging-conversation">
       <header className="flex items-center gap-2 border-b border-border px-4 py-2.5" data-testid="bot-messaging-conversation-header">
         {headerLead}
-        <span className="flex items-center gap-1.5 text-[15px] font-semibold text-text-strong"><ChannelIcon c={c} />{title}</span>
+        {/* min-w-0 + truncate: a long channel name must not push the header's buttons off a phone. */}
+        <span className="flex min-w-0 items-center gap-1.5 text-[15px] font-semibold text-text-strong"><ChannelIcon c={c} /><span className="truncate">{title}</span></span>
         <span className="truncate text-[12.5px] text-muted">{c.topic ?? (c.kind === 'dm' ? t('pages.botMessaging.dm_topic') : '')}</span>
         <span className="ml-auto" />
         {BOT_MESSAGING_MOCK && <Badge variant="warn">{t('pages.botMessaging.mock_badge')}</Badge>}
         {onToggleInfo && (
-          <Btn aria-label={t('pages.botMessaging.details')} aria-pressed={!!infoOpen} onClick={onToggleInfo} className="px-1.5">
+          <Btn aria-label={t('pages.botMessaging.details')} aria-pressed={!!infoOpen} onClick={onToggleInfo} className="shrink-0 px-1.5">
             <Info className="lucide-inline" aria-hidden="true" />
           </Btn>
         )}
