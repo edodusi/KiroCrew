@@ -63,6 +63,9 @@ if TYPE_CHECKING:
         record_interaction_event,
         telemetry_channel_of,
     )
+    from kiro_crew.dashboard.chat_turn.background_compaction import (
+        _start_background_summary,
+    )
     from kiro_crew.dashboard.chat_turn.file_changes import _turn_rows
     from kiro_crew.dashboard.chat_turn.mcp_session import _redact_acp_string
     from kiro_crew.dashboard.chat_turn.model_fallback import _backfill_canonical_model
@@ -1306,6 +1309,9 @@ async def _turn_context_usage(turn: _ChatTurn) -> None:
         state.sessions.check_context_usage(session_key, client, defer_compaction=True)
     else:
         state.sessions.check_context_usage(session_key, client)
+    # A KAS chat background compaction covers starts its summary here, past its
+    # start line, while the chat keeps working (background_compaction).
+    _start_background_summary(state, slot, session_key, client)
     pct = client.context_usage_pct()
     state.broadcast_context_usage(slot.key, _context_usage_payload(slot.key, client))
     if turn._turn_lands:

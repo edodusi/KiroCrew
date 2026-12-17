@@ -460,8 +460,12 @@ def _drop_context_cap_seed(session_key: str) -> None:
     _CONTEXT_CAP_TRIMS.pop(session_key, None)
 
 
-async def _context_cap_seed_head(session_key: str, conversation_log: Any = None) -> str:
+async def _context_cap_seed_head(
+    session_key: str, conversation_log: Any = None, *, note: str = CONTEXT_CAP_TRIM_NOTE
+) -> str:
     """The trim note, the session-ledger snapshot and the tool pointers of a trimmed replay.
+
+    *note* opens it; a background compaction's switch passes its own.
 
     The snapshot is the block a patrol wake already carries (``compose_nudge_body``),
     read off the loop; a failed read costs the snapshot, never the seed. So does a
@@ -482,7 +486,7 @@ async def _context_cap_seed_head(session_key: str, conversation_log: Any = None)
             pointers = await asyncio.to_thread(build_tool_pointers, conversation_log, session_key)
         except Exception:
             logger.debug("Context cap: tool pointers failed for %s", session_key, exc_info=True)
-    head = CONTEXT_CAP_TRIM_NOTE + "\n\n"
+    head = note + "\n\n"
     if snapshot:
         head += snapshot + "\n\n"
     if pointers:

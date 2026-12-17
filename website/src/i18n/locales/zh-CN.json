@@ -12912,6 +12912,8 @@
         "usage_limit_windows_desc": "当 Kiro 用量上限标明时段（5 小时、每周或每月）时，错误卡片会说明用完的是哪一个以及何时重置，用量徽标及其弹窗会为每个时段显示一条进度条。",
         "usage_limit_pause": "用量限额重置前暂停代理工作",
         "usage_limit_pause_desc": "你的套餐用量限额用完并给出重置时间时，{{productName}} 自己的子代理、定时任务和后台任务会等到重置，而不是失败。每个限额只提醒你一次。",
+        "background_compaction": "后台压缩 (KAS)",
+        "background_compaction_desc": "在 KAS 仪表板对话中（定时任务除外），{{productName}} 在后台写好摘要，并在两轮之间把对话移到新会话，取代自己的阈值压缩。关闭：压缩照旧工作。",
         "crew_client": "Kiro Managed Environments",
         "crew_client_desc": "在“设置 > 远程 Crew”的“添加 Crew”里加入由 Kiro 管理的远程机器。使用它们的公司登录期间，无法在这台电脑上与代理聊天。",
         "app_browser_sdk": "应用浏览器访问",

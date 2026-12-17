@@ -2884,6 +2884,18 @@ export const SETTINGS_REGISTRY: SettingEntry[] =
     "configKey": "dashboard.dynamic_dashboard_cards"
   },
   {
+    "id": "developer.background-compaction-kas",
+    "label": "Background compaction (KAS)",
+    "labelKey": "pages.developer.featurePreviewsTab.background_compaction",
+    "hint": "On KAS dashboard chats (not cron), Kiro Crew writes the summary in the background and moves the chat to a fresh session between two turns, in place of its own threshold compaction. Off: compaction works as before.",
+    "tab": "developer",
+    "type": "toggle",
+    "occurrence": 1,
+    "params": {
+      "sub": "feature-previews"
+    }
+  },
+  {
     "id": "developer.chat-on-a-crew",
     "label": "Chat on a crew",
     "labelKey": "pages.developer.featurePreviewsTab.chat_on_a_crew",

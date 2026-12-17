@@ -32,6 +32,9 @@ if TYPE_CHECKING:
         save_slot_off_loop,
     )
     from kiro_crew.dashboard.chat_turn.account_identity import _retire_sessions_on_identity_change
+    from kiro_crew.dashboard.chat_turn.background_compaction import (
+        _switch_background_compaction,
+    )
     from kiro_crew.dashboard.chat_turn.context_cap import _cap_conductor_context
     from kiro_crew.dashboard.chat_turn.model_fallback import (
         _inherited_default_model,
@@ -173,9 +176,15 @@ async def _settle_live_session(
     # goal conductor's or a Bot's KAS chat over its marks is trimmed, and the turn
     # starts a new session seeded from the transcript instead of re-sending it all.
     # *kiro_agent* names a Bot's chat whose session expired or a restart lost.
-    await _cap_conductor_context(
+    capped = await _cap_conductor_context(
         state, slot, session_key, cfg, is_slash=is_slash, kiro_agent=kiro_agent
     )
+    # Background compaction, after the cap and for the same reason: a KAS chat whose
+    # summary is ready and whose reading is past its switch line starts a new session
+    # seeded with that summary. A chat the cap just trimmed has no session left to
+    # switch; its summary is dropped at the next check, as it names another session.
+    if capped != "trimmed":
+        await _switch_background_compaction(state, slot, session_key, is_slash=is_slash)
     # A live KAS session whose registered agent batch auto-approves a capability a
     # PreToolUse hook now covers is reset: that batch withheld auto-approval only
     # for the hooks of its day, so a hook added since would never see such a call.

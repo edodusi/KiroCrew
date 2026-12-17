@@ -81,6 +81,13 @@ if TYPE_CHECKING:
         session_skill_globs,
         validate_file_path,
     )
+    from kiro_crew.dashboard.chat_turn.background_compaction import (
+        _background_seed_replay,
+        _bg_compact_delta,
+        _drop_background_seed,
+        _spend_background_seed,
+        _take_background_seed,
+    )
     from kiro_crew.dashboard.chat_turn.context_cap import (
         _context_cap_seed_head,
         _context_cap_tail_chars,
@@ -182,8 +189,10 @@ async def _session_replay_history(
             state.sessions.consume_first_turn_history_owed(session_key)
             if reset_out is not None:
                 reset_out.append(True)
-            # The reset dropped what a context-cap trim before it would have kept.
+            # The reset dropped what a context-cap trim or a background compaction's
+            # switch before it would have kept.
             _drop_context_cap_seed(session_key)
+            _drop_background_seed(session_key)
             logger.info(
                 "Session replay suppressed by an explicit conversation reset: %s",
                 session_key,
@@ -195,6 +204,38 @@ async def _session_replay_history(
                 window_for_provider_client,
             )
 
+            # The cold start a background compaction's switch began replays its
+            # summary and the rows written after its snapshot, behind its note, the
+            # ledger snapshot and the tool pointers (background_compaction).
+            _bg_seed = _take_background_seed(session_key)
+            _delta = (
+                None
+                if _bg_seed is None
+                else await asyncio.to_thread(
+                    _bg_compact_delta,
+                    context_builder.conversation_log,
+                    session_key,
+                    after=_bg_seed.snapshot_at,
+                    pending=list(slot.messages),
+                    current=_current_replay_message,
+                    exclude=regenerate_replaced_rows(slot)
+                    + [q["_responsive_row"] for q in slot._queue if _held_row(slot, q)],
+                )
+            )
+            if _bg_seed is not None and _delta is None:
+                # Rows past any sane bound: a seed would have to cut them, so this cold
+                # start replays the ordinary tail instead.
+                _drop_background_seed(session_key)
+            elif _bg_seed is not None:
+                compressed = await _background_seed_replay(
+                    session_key, context_builder.conversation_log, _bg_seed, _delta or ""
+                )
+                logger.info(
+                    "Session replay: key=%s result=%d chars (background compaction seed)",
+                    session_key,
+                    len(compressed),
+                )
+                return compressed
             # The cold start a context-cap trim began (context_cap) replays a longer
             # tail, behind the trim note, the ledger snapshot and the tool pointers.
             _trim_seed = _take_context_cap_seed(session_key)
@@ -1732,6 +1773,8 @@ async def _turn_settle_debts(turn: _ChatTurn) -> None:
             logger.debug("settling first-turn history debt failed", exc_info=True)
         # A conductor context-cap trim's seed rode in that history.
         _spend_context_cap_seed(session_key)
+        # So did a background compaction's switch seed.
+        _spend_background_seed(session_key)
     # The pinned-memory intro and reminder reached the agent only in a prompt the backend
     # kept, by the same rule, or one whose empty answer did work (ran tools, thought or
     # showed text), which is never asked again; any other exit gives them back.

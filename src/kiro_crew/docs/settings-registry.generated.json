@@ -1940,6 +1940,14 @@
       "guidable": true
     },
     {
+      "id": "developer.background-compaction-kas",
+      "label": "Background compaction (KAS)",
+      "tab": "developer",
+      "route": "/settings/developer/feature-previews?highlight=developer.background-compaction-kas",
+      "hint": "On KAS dashboard chats (not cron), Kiro Crew writes the summary in the background and moves the chat to a fresh session between two turns, in place of its own threshold compaction. Off: compaction works as before.",
+      "guidable": true
+    },
+    {
       "id": "developer.chat-on-a-crew",
       "label": "Chat on a crew",
       "tab": "developer",

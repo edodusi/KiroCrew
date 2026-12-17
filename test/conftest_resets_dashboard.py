@@ -335,3 +335,35 @@ def _forget_app_event_declarations():
         yield
     finally:
         clear()
+
+
+@per_test_guard
+def _forget_background_compaction():
+    """Start and end each test with no background compaction summary, seed, cooldown or fallback.
+
+    ``chat_turn/background_compaction`` keeps them per session key, process-wide, and
+    tests reuse keys, so a summary one test left would switch a later test's chat. Read
+    from ``sys.modules``, so it never loads the module for a test.
+    """
+    names = (
+        "_BG_COMPACT_SUMMARIES",
+        "_BG_COMPACT_SEEDS",
+        "_BG_COMPACT_LAST_SUMMARY",
+        "_BG_COMPACT_LANDINGS",
+        "_BG_COMPACT_SWITCHED",
+    )
+
+    def clear():
+        module = sys.modules.get("kiro_crew.dashboard.chat_turn.background_compaction")
+        if module is not None:
+            for name in names:
+                getattr(module, name).clear()
+        scope = sys.modules.get("kiro_crew.background_compaction_scope")
+        if scope is not None:
+            scope._FALLBACK.clear()
+
+    clear()
+    try:
+        yield
+    finally:
+        clear()

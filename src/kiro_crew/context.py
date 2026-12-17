@@ -1291,6 +1291,17 @@ def _rows_since_clear(rows: Iterator[dict]) -> Iterator[dict]:
         yield row
 
 
+def _stamped_after(row: dict, after: float) -> bool:
+    """Whether *row*'s ``ts`` is a real instant later than *after* (epoch seconds)."""
+    from kiro_crew.history import transcript_sort_key
+
+    ts = row.get("ts")
+    if not isinstance(ts, str) or not ts:
+        return False
+    bucket, epoch = transcript_sort_key(ts)
+    return bucket == 0 and epoch > after
+
+
 def _replay_rows(
     conversation_log: "ConversationLog | None",
     session_key: str,
@@ -1299,8 +1310,17 @@ def _replay_rows(
     pending_messages: list[dict] | None = None,
     current_message: dict | None = None,
     exclude_messages: list[dict] | None = None,
+    after: float | None = None,
+    conv_max: int = _REPLAY_CONVERSATION_MAX_ROWS,
+    inject_max: int = _REPLAY_INJECT_MAX_ROWS,
 ) -> list[dict]:
     """Tail of the chain under per-role quotas, in chronological order.
+
+    *conv_max* and *inject_max* are the row quotas; a caller that must lose no row
+    after *after* passes ones no transcript reaches.
+
+    With *after* (epoch seconds), only rows stamped later than it are kept: a row with
+    no readable stamp is left out, since nothing says it came after.
 
     Conversation rows get the full quota whatever the inject volume, which a
     single bounded query cannot guarantee.
@@ -1317,10 +1337,10 @@ def _replay_rows(
         # from its end rather than parsed whole.
         def _newest(rows: Iterator[dict]) -> list[dict]:
             rows = itertools.islice(rows, max(0, exclude_last_n), None)
+            if after is not None:
+                rows = itertools.takewhile(lambda row: _stamped_after(row, after), rows)
             return _replay._quota_tail_newest_first(
-                _rows_since_clear(rows),
-                conv_max=_REPLAY_CONVERSATION_MAX_ROWS,
-                inject_max=_REPLAY_INJECT_MAX_ROWS,
+                _rows_since_clear(rows), conv_max=conv_max, inject_max=inject_max
             )
 
         return conversation_log.read_newest_first(session_key, _newest, chained=True)
@@ -1331,12 +1351,10 @@ def _replay_rows(
     # The merge may reorder rows by timestamp, so every disk row is read, in one
     # pass, but only the rows that can decide the result are held.
     def _candidates(rows: Iterator[dict]) -> list[dict]:
-        return _replay._merge_candidates(
-            rows,
-            live_rows,
-            conv_max=_REPLAY_CONVERSATION_MAX_ROWS,
-            inject_max=_REPLAY_INJECT_MAX_ROWS,
-        )
+        if after is not None:
+            # Only rows after the bound can be kept, so only they are held.
+            rows = (row for row in rows if _stamped_after(row, after))
+        return _replay._merge_candidates(rows, live_rows, conv_max=conv_max, inject_max=inject_max)
 
     disk = (
         conversation_log.read_oldest_first(session_key, _candidates, chained=True)
@@ -1344,15 +1362,15 @@ def _replay_rows(
         else []
     )
     messages = _merge_replay_rows(disk, pending, current_message, exclude_messages)
+    if after is not None:
+        messages = [row for row in messages if _stamped_after(row, after)]
     messages = _without_warm_task_brief_messages(messages)
     messages = [row for row in messages if not _replay.is_context_cap_notice(row)]
     for i in range(len(messages) - 1, -1, -1):
         if is_clear_command_row(messages[i]):
             messages = messages[i + 1 :]
             break
-    return _replay._quota_tail(
-        messages, conv_max=_REPLAY_CONVERSATION_MAX_ROWS, inject_max=_REPLAY_INJECT_MAX_ROWS
-    )
+    return _replay._quota_tail(messages, conv_max=conv_max, inject_max=inject_max)
 
 
 def _recall_rows(
@@ -1444,6 +1462,46 @@ def build_session_replay(
     with redaction_seams.output_seam(redaction_seams.ACP_PROMPT):
         replay, _ = redact_credentials(replay)
     return replay.translate(_MULTIBYTE_TABLE)
+
+
+#: Row quotas no transcript reaches: :func:`build_session_delta` keeps every row.
+_DELTA_NO_QUOTA = 1 << 40
+
+
+def build_session_delta(
+    conversation_log: "ConversationLog | None",
+    session_key: str,
+    *,
+    after: float | None,
+    pending_messages: list[dict],
+    current_message: dict | None = None,
+    exclude_messages: list[dict] | None = None,
+    max_chars: int,
+) -> str | None:
+    """Every transcript row stamped after *after* (since the last ``/clear`` when
+    ``None``), whole, as replay text, redacted.
+
+    Unlike :func:`build_session_replay` nothing is clipped, skipped by a quota or
+    cut to a budget: a background compaction's switch drops the history it covers,
+    so a row lost here would be lost for good. ``""`` when there is no such row;
+    ``None`` when the text is over *max_chars*, so the caller can keep the history
+    instead.
+    """
+    messages = _replay_rows(
+        conversation_log,
+        session_key,
+        pending_messages=pending_messages,
+        current_message=current_message,
+        exclude_messages=exclude_messages,
+        after=after,
+        conv_max=_DELTA_NO_QUOTA,
+        inject_max=_DELTA_NO_QUOTA,
+    )
+    text = "\n\n".join(f"{m['role'].title()}: {m.get('content', '')}" for m in messages)
+    with redaction_seams.output_seam(redaction_seams.ACP_PROMPT):
+        text, _ = redact_credentials(text)
+    text = text.translate(_MULTIBYTE_TABLE)
+    return None if len(text) > max_chars else text
 
 
 def build_tool_pointers(conversation_log: "ConversationLog | None", session_key: str) -> str:

@@ -13578,6 +13578,8 @@
         "usage_limit_windows_desc": "Quand une limite d'utilisation de Kiro indique sa fenêtre (5 heures, hebdomadaire ou mensuelle), la carte d'erreur dit laquelle est atteinte et quand elle est réinitialisée, et la pastille d'utilisation et sa fenêtre contextuelle affichent une barre par fenêtre.",
         "usage_limit_pause": "Mettre en pause le travail de l'agent jusqu'à la réinitialisation de ta limite d'utilisation",
         "usage_limit_pause_desc": "Quand la limite d'utilisation de ton forfait est épuisée et indique quand elle se réinitialise, les sous-agents, les tâches planifiées et les tâches en arrière-plan de {{productName}} attendent la réinitialisation au lieu d'échouer. Tu reçois un seul avis par limite.",
+        "background_compaction": "Compaction en arrière-plan (KAS)",
+        "background_compaction_desc": "Dans les chats du tableau de bord sous KAS (hors cron), {{productName}} rédige le résumé en arrière-plan et déplace le chat vers une nouvelle session entre deux tours, à la place de sa propre compaction par seuil. Désactivé : la compaction fonctionne comme avant.",
         "crew_client": "Kiro Managed Environments",
         "crew_client_desc": "Ajoute des machines distantes gérées par Kiro au bouton Ajouter une Crew, dans Paramètres > Crew distante. Tant que tu utilises leur connexion d’entreprise, tu ne peux pas discuter avec l’agent sur cet ordinateur.",
         "app_browser_sdk": "Accès des apps au navigateur",
