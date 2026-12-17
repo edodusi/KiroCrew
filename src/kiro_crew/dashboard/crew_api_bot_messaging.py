@@ -331,7 +331,7 @@ async def _remove_member(request: web.Request) -> web.Response:
 
 async def _listen(request: web.Request) -> web.Response:
     mode = (await _body(request)).get("mode")
-    if mode not in LISTEN_MODES:
+    if not isinstance(mode, str) or mode not in LISTEN_MODES:
         raise _Refused(400, "invalid_request", "mode must be all or mentions")
     await _call(
         "set_listen_mode",
