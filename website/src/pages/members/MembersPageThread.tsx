@@ -1232,5 +1232,6 @@ export function MembersPageThreadColumn({
   )
   // Bot messaging: mounted with no Bot picked too (a team view), so a channel or
   // New channel opened from the roster always has its pane.
-  return <BotMessagingColumn bot={active?.name ?? ''} botLabel={active ? crewDisplayName(active) : ''}>{column}</BotMessagingColumn>
+  // `bot` is the slug: bot messaging names every Bot by it, not by its display name.
+  return <BotMessagingColumn bot={active?.slug ?? ''} botLabel={active ? crewDisplayName(active) : ''}>{column}</BotMessagingColumn>
 }
