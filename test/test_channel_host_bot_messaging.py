@@ -189,6 +189,7 @@ class TestRouting:
         assert opened == [("Bot momo", "alpha"), ("Bot momo", "beta")]
         # Kept on disk: a restart routes to the same sessions.
         again = Routes(tmp_path / "r.json", open_session, str)
+        await again.load()
         assert sorted(again.sessions_of("momo")) == [
             "dashboard:alpha-session",
             "dashboard:beta-session",
@@ -345,6 +346,67 @@ class TestRouting:
         assert await delivery.put("dashboard:a", "momo", _event("a", 1)) is False
         assert seen_while_writing == [[]] and delivery.queues["dashboard:a"] == []
         await delivery.stop()
+
+    @pytest.mark.asyncio
+    async def test_a_replaced_session_s_backlog_moves_in_order_before_new_events(
+        self, tmp_path: Path
+    ) -> None:
+        got: list[tuple[str, str]] = []
+        gone = {"dashboard:old"}
+        delivery: Delivery
+
+        async def open_session(crew_bot: str, channel: str) -> str:
+            return "dashboard:new"
+
+        routes = Routes(tmp_path / "r.json", open_session, str)
+
+        async def deliver(bot: str, session: str, event: dict[str, Any]) -> bool:
+            if session in gone:
+                # As bot_messaging_boot does: the whole backlog moves, then the route.
+                new = await routes.replace(session, bot, event, lambda n: delivery.move(session, n))
+                # A new event arrives while the move runs: it follows the old route.
+                await delivery.put(
+                    await routes.route(bot, _event("a", 3)) or "", bot, _event("a", 3)
+                )
+                return new is not None
+            got.append((session, event["eventId"]))
+            return True
+
+        delivery = Delivery(tmp_path / "q.json", deliver)
+        await routes._publish("momo", "a", "dashboard:old")
+        await delivery.put("dashboard:old", "momo", _event("a", 1))
+        await delivery.put("dashboard:old", "momo", _event("a", 2))
+        for _ in range(200):
+            if len(got) == 3:
+                break
+            await asyncio.sleep(0.02)
+        assert [e for _s, e in got] == [
+            "bot-messaging:default:1",
+            "bot-messaging:default:2",
+            "bot-messaging:default:3",
+        ]
+        assert {s for s, _e in got} == {"dashboard:new"}
+        assert routes.all() == {"momo": {"a": "dashboard:new"}}
+        await delivery.stop()
+
+    @pytest.mark.asyncio
+    async def test_queues_are_read_back_after_a_restart_off_the_loop(self, tmp_path: Path) -> None:
+        got: list[str] = []
+
+        async def deliver(bot: str, session: str, event: dict[str, Any]) -> bool:
+            got.append(event["eventId"])
+            return False  # keep it queued
+
+        first = Delivery(tmp_path / "q.json", deliver)
+        await first.put("dashboard:a", "momo", _event("a", 1))
+        await first.stop()
+        again = Delivery(tmp_path / "q.json", deliver)
+        assert again.queues == {}  # nothing read on construction
+        await again.resume()
+        assert [q["event"]["eventId"] for q in again.queues["dashboard:a"]] == [
+            "bot-messaging:default:1"
+        ]
+        await again.stop()
 
     @pytest.mark.asyncio
     async def test_a_full_queue_refuses_new_events_and_drops_none(

@@ -91,6 +91,7 @@ async def _run_bot_messaging(orch: Any, permitted: Callable[[str], bool], chat: 
     chat.routes = Routes(
         bot_messaging.routes_file(state_root), open_session, lambda slug: chat.bots.get(slug, slug)
     )
+    await chat.routes.load()
 
     async def deliver(server: str, bot: str, session_key: str, event: dict[str, Any]) -> bool | str:
         if (event.get("data") or {}).get("kind") == "member":
@@ -102,12 +103,12 @@ async def _run_bot_messaging(orch: Any, permitted: Callable[[str], bool], chat: 
         state = orch.dashboard_state
         if state is not None and await deliver_mod._resolve_slot(state, session_key) is None:
             # The owner closed this channel session: the channel gets a new one,
-            # and the event moves to its queue.
-            await chat.routes.forget(session_key)
-            target = await chat.routes.route(bot, event)
-            if target is None:
-                return False
-            return await host.deliveries[server].put(target, bot, event)
+            # and this session's whole queue, this event first, moves to it in order.
+            delivery = host.deliveries[server]
+            target = await chat.routes.replace(
+                session_key, bot, event, lambda new: delivery.move(session_key, new)
+            )
+            return target is not None
         await bot_messaging.settle_channel_seat(state, session_key)
         return await deliver_to_session(
             lambda: orch.dashboard_state, session_key, bot_messaging.event_text(server, event)

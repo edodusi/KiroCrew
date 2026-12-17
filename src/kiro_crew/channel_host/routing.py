@@ -53,22 +53,26 @@ def _read(path: Path) -> dict[str, Any]:
 
 
 class Routes:
-    """``{bot: {channel: session key}}``, one owner-only file."""
+    """``{bot: {channel: session key}}``, one owner-only file, read by :meth:`load`."""
 
     def __init__(self, path: Path, open_session: OpenSession, crew_bot: Callable[[str], str]):
         self.path, self.open_session, self.crew_bot = path, open_session, crew_bot
-        raw = _read(path)
-        self.table: dict[str, dict[str, str]] = {
-            str(b): {str(c): str(s) for c, s in chans.items()}
-            for b, chans in raw.items()
-            if isinstance(chans, dict)
-        }
+        self.table: dict[str, dict[str, str]] = {}
         self._locks: dict[tuple[str, str], asyncio.Lock] = {}
         #: One write of the table at a time, so an older one never lands last.
         self._save_lock = asyncio.Lock()
         #: Sessions opened whose route is not on disk yet: a retry reuses the
         #: session instead of opening another.
         self._unsaved: dict[tuple[str, str], str] = {}
+
+    async def load(self) -> None:
+        """Read the file off the event loop; call once before the first route."""
+        raw = await asyncio.to_thread(_read, self.path)
+        self.table = {
+            str(b): {str(c): str(s) for c, s in chans.items()}
+            for b, chans in raw.items()
+            if isinstance(chans, dict)
+        }
 
     def sessions_of(self, bot: str) -> list[str]:
         return list(self.table.get(bot, {}).values())
@@ -83,24 +87,50 @@ class Routes:
                     return bot, channel
         return None
 
-    async def forget(self, session_key: str) -> None:
-        """Drop every route to *session_key*, a session that is gone, on disk first.
+    async def replace(
+        self,
+        old: str,
+        bot: str,
+        event: dict[str, Any],
+        move: Callable[[str], Awaitable[None]],
+    ) -> str | None:
+        """Give *event*'s channel a new session in place of *old*, a session that is gone.
 
-        The channel's next event then opens a new session for it.
+        Under the channel's lock: open the new session, *move* (``new``) the old
+        session's whole queue to it, in order, then publish the route. Until
+        then new events still go to *old*'s queue, behind what moved, so the
+        next pass moves them in order too. None when no session could be opened.
         """
+        channel = str((event.get("data") or {}).get("conversation_id") or "")
+        if not channel:
+            return None
+        lock = self._locks.setdefault((bot, channel), asyncio.Lock())
+        async with lock:
+            current = self.table.get(bot, {}).get(channel)
+            if current and current != old:
+                await move(current)  # replaced already: follow it
+                return current
+            key = self._unsaved.get((bot, channel)) or await self.open_session(
+                self.crew_bot(bot), channel
+            )
+            if not key:
+                return None
+            self._unsaved[(bot, channel)] = key
+            await move(key)
+            await self._publish(bot, channel, key)
+        logger.info("channel host: bot_messaging session %s is gone; %s replaces it", old, key)
+        return key
+
+    async def _publish(self, bot: str, channel: str, key: str) -> None:
+        """Write *bot*'s route for *channel* to *key*, then keep it; a failed write raises."""
         async with self._save_lock:
-            table = {
-                b: {c: k for c, k in chans.items() if k != session_key}
-                for b, chans in self.table.items()
-            }
-            table = {b: chans for b, chans in table.items() if chans}
+            table = {b: dict(c) for b, c in self.table.items()}
+            table.setdefault(bot, {})[channel] = key
             await asyncio.to_thread(
                 atomic_write, self.path, json.dumps(table), restrict_to_owner=True
             )
-            self.table = table
-        logger.info(
-            "channel host: bot_messaging session %s is gone; its route is dropped", session_key
-        )
+            self.table.setdefault(bot, {})[channel] = key
+        self._unsaved.pop((bot, channel), None)
 
     async def route(self, bot: str, event: dict[str, Any]) -> str | None:
         """The session *event* goes to: its channel's, opened on first use."""
@@ -123,14 +153,7 @@ class Routes:
             self._unsaved[(bot, channel)] = key
             # Published only once it is on disk: a failed write raises, and the
             # event is tried again with the same session.
-            async with self._save_lock:
-                table = {b: dict(c) for b, c in self.table.items()}
-                table.setdefault(bot, {})[channel] = key
-                await asyncio.to_thread(
-                    atomic_write, self.path, json.dumps(table), restrict_to_owner=True
-                )
-                self.table.setdefault(bot, {})[channel] = key
-            self._unsaved.pop((bot, channel), None)
+            await self._publish(bot, channel, key)
             logger.info("channel host: bot_messaging %s/%s opened its own session", bot, channel)
             return key
 
@@ -148,12 +171,8 @@ class Delivery:
 
     def __init__(self, path: Path, deliver: DeliverTo):
         self.path, self.deliver = path, deliver
-        raw = _read(path)
-        self.queues: dict[str, list[dict[str, Any]]] = {
-            str(k): [e for e in v if isinstance(e, dict)]
-            for k, v in raw.items()
-            if isinstance(v, list)
-        }
+        #: Read from the file by :meth:`resume`, off the event loop.
+        self.queues: dict[str, list[dict[str, Any]]] = {}
         self.seen: dict[str, list[str]] = {}
         #: Per session: ``{last_delivery, latency_ms, last_error, pending}`` for the
         #: status route; ``latency_ms`` is from queued to taken by the session.
@@ -265,11 +284,28 @@ class Delivery:
             delay = min(delay * 2, RETRY_CAP_SECS)
         row["pending"] = 0
 
-    def resume(self) -> None:
-        """Start a task for each queue left from before a restart."""
+    async def resume(self) -> None:
+        """Read the queues left from before a restart, off the loop, and start each."""
+        raw = await asyncio.to_thread(_read, self.path)
+        for k, v in raw.items():
+            if isinstance(v, list):
+                self.queues.setdefault(str(k), [])[:0] = [e for e in v if isinstance(e, dict)]
         for session_key, queue in self.queues.items():
             if queue:
                 self._start(session_key)
+
+    async def move(self, old: str, new: str) -> None:
+        """Move *old*'s whole queue, in order, behind *new*'s; on disk first."""
+        async with self._save_lock:
+            moving = list(self.queues.get(old, []))
+            queues = {**self.queues, old: [], new: [*self.queues.get(new, []), *moving]}
+            await asyncio.to_thread(
+                atomic_write, self.path, json.dumps(queues), restrict_to_owner=True
+            )
+            del self.queues.setdefault(old, [])[: len(moving)]
+            self.queues.setdefault(new, []).extend(moving)
+        if moving:
+            self._start(new)
 
     async def stop(self) -> None:
         tasks = [t for t in self._running.values() if not t.done()]

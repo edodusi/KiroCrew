@@ -585,7 +585,7 @@ class ChannelHost:
             async with asyncio.TaskGroup() as tg:
                 self._tg = tg
                 for delivery in self.deliveries.values():
-                    delivery.resume()
+                    await delivery.resume()
                 for server in self.servers:
                     tg.create_task(server.run(), name=f"channel-server-{server.spec.name}")
                     for bot in server.spec.bots:

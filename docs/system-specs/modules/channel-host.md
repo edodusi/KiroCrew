@@ -84,9 +84,10 @@ longer its parent.
   own queue with back-off, so a busy session holds back only its own channel. A full
   queue (`routing.QUEUE_MAX`) or a failed write takes nothing: the shim keeps its
   cursor and offers the event again, and no taken event is dropped. A channel
-  session the owner closed is not waited on: its route is dropped
-  (`Routes.forget`), the channel gets a new session, and the event moves to that
-  session's queue. Each
+  session the owner closed is not waited on: the channel gets a new session
+  (`Routes.replace`), the closed one's whole queue moves to it in order
+  (`Delivery.move`), and then the route changes. The route and queue files are
+  read off the event loop (`Routes.load`, `Delivery.resume`). Each
   delivery asks the same `channels` policy and posture leaf as any channel
   server's (`boot.admit`). A membership change reaches no session. The way out is
   held to the same leaf: the server asks `CHANNEL_POSTURE_GATE`
