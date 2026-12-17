@@ -1795,7 +1795,12 @@ terminated and, if it survives the grace, killed, and joined before anything els
 the child cannot start, exits non-zero, exits without a result or times out, the parent
 runs the full pass in process and logs one WARNING that names the reason. A busy write lock is not a failure: the child
 leaves no marker and exits 0, exactly as the in-process pass does, and the next start
-repeats the pass. Warnings the pass itself logs (rows skipped for lack of an id) are sent
+repeats the pass. Either pass skips a row it cannot journal and leaves it untouched, so one
+hand-edited row cannot fail the open of the whole store: a row with no id, and a row with
+a BLOB in a content column (any column but the derived ones, `embedding` among them), which
+gets one WARNING naming its relation, key and column, never its value. A value nested past
+the interpreter's limit is journalled with its stored text searched for email addresses.
+Warnings the pass itself logs (these skipped rows) are sent
 back over the pipe, the first 50 plus a count of the rest, and logged by the parent. `limit_v1_accepted_history` always runs in the
 parent, after the child has finished. `kirocrew doctor --reconcile-memory` runs its full
 pass in the doctor process. Reconcile skips rows whose content hash is unchanged, and the history

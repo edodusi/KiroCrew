@@ -466,12 +466,19 @@ def _emails(row: dict | None) -> list[str]:
     if not row:
         return []
     parts = [str(row.get("text", "")), str(row.get("key", ""))]
-    value = row.get("value_json", "")
+    raw = value = row.get("value_json", "")
     try:
         value = json.loads(value) if isinstance(value, str) else value
-    except ValueError:
+    except (ValueError, RecursionError):
+        # RecursionError: a value nested past the interpreter's limit does not
+        # decode either; its stored text is still searched below.
         pass
-    parts.append(_json(value))
+    try:
+        parts.append(_json(value))
+    except (TypeError, ValueError, RecursionError):
+        # A value that decodes but cannot be written back (too deep, or not JSON
+        # data): search its stored text instead of failing the whole write.
+        parts.append(raw if isinstance(raw, str) else "")
     # Preserve display spelling; casefold only deduplicates the search metadata.
     found = {match.group().casefold(): match.group() for match in _EMAIL.finditer(" ".join(parts))}
     return [found[key] for key in sorted(found)]
@@ -943,6 +950,22 @@ def _marker_is_trusted(db: sqlite3.Connection) -> bool:
     return True
 
 
+#: How much of a skipped row's key a reconcile warning repeats.
+_KEY_CHARS_SHOWN = 120
+
+
+def _binary_column(row: dict) -> str | None:
+    """The first content column of *row* that holds a BLOB, or None.
+
+    Only the columns a revision snapshot keeps count: ``embedding`` is a BLOB by
+    design and is left out of both the snapshot and the content hash.
+    """
+    for key, value in row.items():
+        if key not in _DERIVED and isinstance(value, (bytes, bytearray, memoryview)):
+            return key
+    return None
+
+
 def _reconcile_row(db: sqlite3.Connection, kind: str, pk: str, row: dict) -> bool:
     identity = row[pk]
     actual_kind = "directive" if str(row.get("key", "")).startswith("lesson.") else kind
@@ -1080,6 +1103,17 @@ def reconcile(db: sqlite3.Connection, *, full: bool = False) -> int:
                 # wrote such rows. They cannot carry metadata; one of them must
                 # not stop the whole store from opening, so leave it untouched.
                 skipped += 1
+            elif (column := _binary_column(row)) is not None:
+                # A hand-edited row can hold a BLOB where text belongs. Its content
+                # cannot be hashed or journalled, and one such row must not stop
+                # the whole store from opening, so leave it untouched and name it.
+                logger.warning(
+                    "Memory reconcile skipped %s row %r: its %s column holds binary "
+                    "data, not text. Rewrite or delete that row to repair it.",
+                    relation,
+                    row[pk][:_KEY_CHARS_SHOWN],
+                    column,
+                )
             elif _reconcile_row(db, kind, pk, row):
                 changed += 1
         if skipped:
