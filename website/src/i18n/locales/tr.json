@@ -22047,7 +22047,9 @@
       "action_failed": "Bu olmadı. Yeniden dene.",
       "create_failed": "Kanal oluşturulamadı. Yeniden dene.",
       "more_reactions": "Daha fazla tepki",
-      "reactions_more": "+{{n}}"
+      "reactions_more": "+{{n}}",
+      "list_failed": "Kanallar yüklenemedi.",
+      "status_failed": "Teslimat durumu yüklenemedi."
     }
   },
   "privacyDisclosure": {

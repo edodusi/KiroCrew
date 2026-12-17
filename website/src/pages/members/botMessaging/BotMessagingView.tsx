@@ -17,7 +17,7 @@ import SegmentedControl from '../../../components/SegmentedControl'
 import { fmtNumber, fmtTime } from '../../../i18n/format'
 import { BOT_MESSAGING_MOCK, type Conversation as Channel, type Msg } from './botMessagingApi'
 import {
-  botMessagingView, useConversation, useBotMessagingActions, useBotMessagingReadFailed, useBotMessagingStatus, useBotMessagingUsers, useBotMessagingView, useMessages,
+  botMessagingView, useConversation, useBotMessagingActions, useBotMessagingReadFailed, useBotMessagingStatus, useBotMessagingStatusFailed, useBotMessagingUsers, useBotMessagingView, useMessages,
 } from './useBotMessaging'
 
 /** An action whose failure the surface shows: `run` starts it, `failed` says it failed. */
@@ -41,7 +41,9 @@ function useTitle(c: Channel, bot: string | null): string {
 const REACTION_ICONS: Record<string, LucideIcon> = { 'thumbs-up': ThumbsUp, eyes: Eye, tada: PartyPopper, thanks: HandHeart }
 const QUICK_REACTIONS = ['thumbs-up', 'eyes', 'tada']
 function ReactionGlyph({ name }: { name: string }) {
-  const Icon = REACTION_ICONS[name] ?? ThumbsUp
+  const Icon = REACTION_ICONS[name]
+  // A name with no glyph shows as its name, never as another reaction.
+  if (!Icon) return <span className="text-[11px]" data-testid="bot-messaging-reaction-name">:{name}:</span>
   return <Icon className="lucide-inline" aria-hidden="true" />
 }
 
@@ -309,6 +311,7 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
   const { t } = useTranslation()
   const c = useConversation(channelId)
   const status = useBotMessagingStatus()
+  const statusFailed = useBotMessagingStatusFailed()
   const { me, users, name, isBot } = useBotMessagingUsers()
   const actions = useBotMessagingActions()
   const action = useAction()
@@ -371,8 +374,8 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
           ))}
         </div>
       )}
-      <PanelSectionHeader label={t('pages.botMessaging.this_bot', { name: name(bot) })} className="mt-1" />
-      <div className="rounded-lg border border-border bg-bg-elevated p-2.5">
+      {bot && <PanelSectionHeader label={t('pages.botMessaging.this_bot', { name: name(bot) })} className="mt-1" />}
+      {bot && <div className="rounded-lg border border-border bg-bg-elevated p-2.5">
         <div className="mb-1.5 text-[12.5px] text-muted">{t('pages.botMessaging.listens_to')}</div>
         <SegmentedControl
           collapse={false}
@@ -396,7 +399,8 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
           )}
           <InfoRow label={t('pages.botMessaging.own_session')}>{t('pages.botMessaging.own_session_value')}</InfoRow>
         </div>
-      </div>
+      </div>}
+      <ErrorNotice variant="inline" askAgent message={statusFailed ? t('pages.botMessaging.status_failed') : null} testId="bot-messaging-status-error" />
       {status && (
         <details className="mt-1" data-testid="bot-messaging-delivery">
           <summary className="cursor-pointer text-[12px] font-medium text-muted">{t('pages.botMessaging.delivery')}</summary>

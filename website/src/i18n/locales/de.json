@@ -21325,7 +21325,9 @@
       "action_failed": "Das hat nicht geklappt. Versuche es erneut.",
       "create_failed": "Der Kanal konnte nicht erstellt werden. Versuche es erneut.",
       "more_reactions": "Weitere Reaktionen",
-      "reactions_more": "+{{n}}"
+      "reactions_more": "+{{n}}",
+      "list_failed": "Die Kanäle konnten nicht geladen werden.",
+      "status_failed": "Der Zustellstatus konnte nicht geladen werden."
     }
   },
   "privacyDisclosure": {

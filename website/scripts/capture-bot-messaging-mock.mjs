@@ -53,7 +53,7 @@ async function newPage({ panelW } = {}) {
     const isList = /commands|skills|agents|sessions|files|history|models|artifacts|folders/.test(path)
     return route.fulfill({ status: 200, contentType: 'application/json', body: isList ? '[]' : '{}' })
   })
-  await page.goto(`${BASE}/capture/members-page.html?theme=dark&bot_messaging=1&route=${encodeURIComponent('/members?member=radar')}`)
+  await page.goto(`${BASE}/capture/members-page.html?theme=dark&bot-messaging=1&route=${encodeURIComponent('/members?member=radar')}`)
   await page.waitForSelector('[data-capture-root]')
   await page.getByTestId('member-main-column').waitFor()
   await page.getByText('What did you triage tonight?').waitFor()
@@ -80,7 +80,7 @@ async function assertLaunch(page, name) {
   await page.getByTestId('bot-messaging-delivery').locator('summary').click()
   await page.getByTestId('bot-messaging-status').waitFor()
   const info = await page.getByTestId('bot-messaging-info').textContent()
-  check(`${name} details`, /Members/.test(info || '') && /bot_messaging/.test(info || '') && /6 turns/.test(info || ''), 'members, loop cap and delivery shown')
+  check(`${name} details`, /Members/.test(info || '') && /bot-messaging/.test(info || '') && /6 turns/.test(info || ''), 'members, loop cap and delivery shown')
 }
 
 // Roster pinned: #launch opened from the channel rows above the Bots.

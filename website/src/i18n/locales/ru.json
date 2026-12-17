@@ -22349,7 +22349,9 @@
       "action_failed": "Не получилось. Попробуйте ещё раз.",
       "create_failed": "Не удалось создать канал. Попробуйте ещё раз.",
       "more_reactions": "Другие реакции",
-      "reactions_more": "+{{n}}"
+      "reactions_more": "+{{n}}",
+      "list_failed": "Не удалось загрузить каналы.",
+      "status_failed": "Не удалось загрузить статус доставки."
     }
   },
   "privacyDisclosure": {

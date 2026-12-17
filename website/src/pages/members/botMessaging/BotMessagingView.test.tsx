@@ -11,21 +11,23 @@ import { MemoryRouter } from 'react-router-dom'
 import { PREVIEW_BOT_MESSAGING, PREVIEW_MCP_EVENTS } from '../../../utils/previewFlags'
 import { botMessagingApi, type Conversation, type Msg } from './botMessagingApi'
 import { ChannelPane } from './BotMessagingView'
+import { BotMessagingColumn } from './BotMessagingColumn'
+import { RosterChannelRows } from './BotMessagingRosterChannels'
+import { botMessagingView, useOpenChannel } from './useBotMessaging'
 
 const TEAM: Conversation = {
   id: 'team', kind: 'channel', name: 'team', members: ['owner', 'momo'], unread: 0, listen: { momo: 'mentions' },
 }
 const msg = (reacts: Msg['reacts']): Msg => ({ id: 7, by: 'momo', ts: 1500, text: 'hi', reacts })
 
-function renderPane() {
+function renderIn(node: React.ReactNode) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter>
-        <ChannelPane bot="momo" channelId="team" />
-      </MemoryRouter>
+      <MemoryRouter>{node}</MemoryRouter>
     </QueryClientProvider>,
   )
 }
+const renderPane = () => renderIn(<ChannelPane bot="momo" channelId="team" />)
 
 beforeEach(() => {
   localStorage.setItem(PREVIEW_BOT_MESSAGING, '1')
@@ -40,6 +42,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  botMessagingView.close()
   cleanup()
   localStorage.clear()
   vi.restoreAllMocks()
@@ -105,5 +108,36 @@ describe('Bot messaging channel pane', () => {
     const drawer = await screen.findByTestId('bot-messaging-info')
     expect(drawer.className).toContain('w-full')
     expect(drawer.className).toContain('max-w-[340px]')
+  })
+
+  it('a reaction with no glyph shows its own name, never another reaction', async () => {
+    vi.spyOn(botMessagingApi, 'listMessages').mockResolvedValue([msg({ thumbsdown: ['momo'] })])
+    renderPane()
+    expect(await screen.findByTestId('bot-messaging-reaction-name')).toHaveTextContent(':thumbsdown:')
+  })
+
+  it('a failed channel list says so in the Bot list', async () => {
+    vi.spyOn(botMessagingApi, 'listConversations').mockRejectedValue(new Error('offline'))
+    renderIn(<ul><RosterChannelRows /></ul>)
+    expect(await screen.findByTestId('bot-messaging-roster-error')).toHaveTextContent('Could not load the channels.')
+  })
+
+  it('with no Bot picked (a team view), an opened channel still gets its pane', async () => {
+    act(() => { botMessagingView.openChannel('team') })
+    renderIn(<BotMessagingColumn bot="" botLabel=""><div>thread</div></BotMessagingColumn>)
+    expect(await screen.findByText('hi')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument()
+  })
+
+  it('a channel left open reads as closed once bot messaging is off', () => {
+    act(() => { botMessagingView.openChannel('team') })
+    let open: string | null = 'unset'
+    function Probe() { open = useOpenChannel(); return null }
+    renderIn(<Probe />)
+    expect(open).toBe('team')
+    cleanup()
+    localStorage.removeItem(PREVIEW_MCP_EVENTS)
+    renderIn(<Probe />)
+    expect(open).toBeNull()
   })
 })

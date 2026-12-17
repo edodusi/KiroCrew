@@ -21325,7 +21325,9 @@
       "action_failed": "यह नहीं हो पाया। फिर से कोशिश करें।",
       "create_failed": "चैनल नहीं बन सका। फिर से कोशिश करें।",
       "more_reactions": "और प्रतिक्रियाएँ",
-      "reactions_more": "+{{n}}"
+      "reactions_more": "+{{n}}",
+      "list_failed": "चैनल लोड नहीं हो सके।",
+      "status_failed": "डिलीवरी की स्थिति लोड नहीं हो सकी।"
     }
   },
   "privacyDisclosure": {

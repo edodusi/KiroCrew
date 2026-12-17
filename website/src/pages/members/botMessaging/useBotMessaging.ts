@@ -69,17 +69,28 @@ export function useMessages(id: string) {
   return useQuery({ queryKey: keys.messages(id), queryFn: () => botMessagingApi.listMessages(id), enabled: on }).data ?? []
 }
 
-/** Whether the last read of the channel list, or of channel *id*'s messages, failed. */
+/** Whether the last read of the people and Bots, the channel list, or channel
+ *  *id*'s messages failed. */
 export function useBotMessagingReadFailed(id: string | null): boolean {
   const on = useBotMessagingOn()
+  const users = useQuery({ queryKey: keys.users, queryFn: () => botMessagingApi.listUsers(), enabled: on, staleTime: Infinity })
   const conversations = useQuery({ queryKey: keys.conversations, queryFn: () => botMessagingApi.listConversations(), enabled: on })
   const messages = useQuery({ queryKey: keys.messages(id ?? ''), queryFn: () => botMessagingApi.listMessages(id ?? ''), enabled: on && !!id })
-  return conversations.isError || (!!id && messages.isError)
+  return users.isError || conversations.isError || (!!id && messages.isError)
+}
+
+function useStatusQuery() {
+  const on = useBotMessagingOn()
+  return useQuery({ queryKey: keys.status, queryFn: () => botMessagingApi.getStatus(), enabled: on })
 }
 
 export function useBotMessagingStatus() {
-  const on = useBotMessagingOn()
-  return useQuery({ queryKey: keys.status, queryFn: () => botMessagingApi.getStatus(), enabled: on }).data
+  return useStatusQuery().data
+}
+
+/** Whether the last read of the delivery status failed. */
+export function useBotMessagingStatusFailed(): boolean {
+  return useStatusQuery().isError
 }
 
 // ── Actions ──────────────────────────────────────────────────────────────
@@ -124,10 +135,11 @@ export const botMessagingView = {
   setNewOpen(newOpen: boolean) { setView({ newOpen }) },
 }
 
-/** The channel open over the main column, or null. Only the Channels rows open
- *  one, and they show only while bot messaging is on, so it is null while it is off. */
+/** The channel open over the main column, or null; null while bot messaging is
+ *  off, so a channel left open when it was turned off hides nothing. */
 export function useOpenChannel(): string | null {
-  return useBotMessagingView().open
+  const open = useBotMessagingView().open
+  return useBotMessagingOn() ? open : null
 }
 
 /** A Bot was picked: the channel over its chat steps aside. */

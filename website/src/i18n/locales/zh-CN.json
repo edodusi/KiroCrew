@@ -20813,7 +20813,9 @@
       "action_failed": "操作未完成，请重试。",
       "create_failed": "无法创建频道，请重试。",
       "more_reactions": "更多回应",
-      "reactions_more": "+{{n}}"
+      "reactions_more": "+{{n}}",
+      "list_failed": "无法加载频道。",
+      "status_failed": "无法加载投递状态。"
     }
   },
   "privacyDisclosure": {

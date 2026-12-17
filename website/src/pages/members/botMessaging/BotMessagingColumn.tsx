@@ -1,7 +1,8 @@
 /**
  * Bot messaging around the Bot page's chat column: a channel opened from the Bot
  * list covers the thread (which stays mounted underneath) until Back or a Bot
- * row. The channel header carries a slot the folded Bot switcher moves into
+ * row. Mounted with no Bot picked too (`bot` is ''), so a channel opened from a
+ * team view has its pane. The channel header carries a slot the folded Bot switcher moves into
  * (`BotMessagingSwitcherSlot`), so the switcher stays reachable over a channel.
  * With the flag off the column renders untouched.
  */
@@ -33,7 +34,7 @@ function Column({ bot, botLabel, children }: { bot: string; botLabel: string; ch
               headerLead={(
                 <>
                   <div ref={setSlot} className="flex items-center" data-testid="bot-messaging-switcher-slot" />
-                  <Btn onClick={() => botMessagingView.close()} className="mr-1 px-1.5" aria-label={t('pages.botMessaging.back_to_bot', { name: botLabel })}>
+                  <Btn onClick={() => botMessagingView.close()} className="mr-1 px-1.5" aria-label={botLabel ? t('pages.botMessaging.back_to_bot', { name: botLabel }) : t('components.modal.close')}>
                     <ArrowLeft className="lucide-inline" aria-hidden="true" />
                   </Btn>
                 </>

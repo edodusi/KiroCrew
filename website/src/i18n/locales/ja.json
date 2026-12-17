@@ -20813,7 +20813,9 @@
       "action_failed": "うまくいきませんでした。もう一度お試しください。",
       "create_failed": "チャンネルを作成できませんでした。もう一度お試しください。",
       "more_reactions": "ほかのリアクション",
-      "reactions_more": "+{{n}}"
+      "reactions_more": "+{{n}}",
+      "list_failed": "チャンネルを読み込めませんでした。",
+      "status_failed": "配信状況を読み込めませんでした。"
     }
   },
   "privacyDisclosure": {

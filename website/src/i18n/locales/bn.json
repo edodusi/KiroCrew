@@ -21325,7 +21325,9 @@
       "action_failed": "এটা হয়নি। আবার চেষ্টা করো।",
       "create_failed": "চ্যানেল বানানো যায়নি। আবার চেষ্টা করো।",
       "more_reactions": "আরও প্রতিক্রিয়া",
-      "reactions_more": "+{{n}}"
+      "reactions_more": "+{{n}}",
+      "list_failed": "চ্যানেলগুলো লোড করা যায়নি।",
+      "status_failed": "ডেলিভারির অবস্থা লোড করা যায়নি।"
     }
   },
   "privacyDisclosure": {

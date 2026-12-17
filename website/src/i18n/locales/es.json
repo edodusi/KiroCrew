@@ -21837,7 +21837,9 @@
       "action_failed": "No se pudo hacer. Inténtalo de nuevo.",
       "create_failed": "No se pudo crear el canal. Inténtalo de nuevo.",
       "more_reactions": "Más reacciones",
-      "reactions_more": "+{{n}}"
+      "reactions_more": "+{{n}}",
+      "list_failed": "No se pudieron cargar los canales.",
+      "status_failed": "No se pudo cargar el estado de entrega."
     }
   },
   "privacyDisclosure": {

@@ -71,6 +71,7 @@ import { type MembersPageTeamsRead, type MembersPageTeamView } from './useMember
 import { slotRowByKey } from '../../store/slotIndex'
 import { showsSubagentWork } from '../chat/sessionLane'
 import { BotMessagingColumn } from './botMessaging/BotMessagingColumn'
+import { useOpenChannel } from './botMessaging/useBotMessaging'
 
 /** The notice for a refused Fresh start, by the route's refusal code: queued
  *  work says to wait, a turn that would not stop says to stop it first. */
@@ -505,7 +506,9 @@ export function useMembersPageThreadView({
   // Crew tab covers the whole page: hidden is not viewed, so it neither reads
   // nor suppresses.
   const relayCovered = useAppSelector(s => s.instances?.relayActive != null)
-  const threadShown = pageVisible && !createOpen && !relayCovered
+  // A bot messaging channel open over the column covers the thread too.
+  const channelCovers = useOpenChannel() !== null
+  const threadShown = pageVisible && !createOpen && !relayCovered && !channelCovers
   // What the PANE may count as seen: the thread is shown AND nothing floats
   // over the chat. An overlay side panel (full width on a phone, a desktop overlay
   // under its scrim), a floating Profile card and the phone roster drawer all
@@ -1227,6 +1230,7 @@ export function MembersPageThreadColumn({
             )}
           </section>
   )
-  // bot messaging (dev builds only, `?bot-messaging=1`): see botMessaging/useBotMessaging.ts.
-  return active ? <BotMessagingColumn bot={active.name} botLabel={crewDisplayName(active)}>{column}</BotMessagingColumn> : column
+  // Bot messaging: mounted with no Bot picked too (a team view), so a channel or
+  // New channel opened from the roster always has its pane.
+  return <BotMessagingColumn bot={active?.name ?? ''} botLabel={active ? crewDisplayName(active) : ''}>{column}</BotMessagingColumn>
 }
