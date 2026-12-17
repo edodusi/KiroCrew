@@ -388,6 +388,16 @@ class TestGrants:
         bot_messaging.members_file(root).write_text(json.dumps({}))
         removed = channel_session_spec(base, "dashboard:s1")
         assert set(removed["mcpServers"]) == {"x"} and removed["tools"] == ["@x"]
+        bot_messaging.members_file(root).write_text(json.dumps({"momo": ["alpha"]}))
+        # The Bot's own spec has the last word: disabled stays off, a narrower
+        # tool selection is not widened to the whole server.
+        off = {"mcpServers": {"bot-messaging": {"disabled": True}}, "tools": ["@x"]}
+        assert channel_session_spec(off, "dashboard:s1")["mcpServers"] == off["mcpServers"]
+        assert channel_session_spec(off, "dashboard:s1")["tools"] == ["@x"]
+        narrow = {"mcpServers": {"bot-messaging": {}}, "tools": ["@bot-messaging/read_history"]}
+        spec = channel_session_spec(narrow, "dashboard:s1")
+        assert spec["tools"] == ["@bot-messaging/read_history"]
+        assert spec["mcpServers"]["bot-messaging"] == bot_messaging.facade("momo")
 
 
 class TestChannelSessionPrompt:
@@ -741,6 +751,14 @@ class TestRoutes:
         assert client.chat.added == ["momo"] and client.chat.refreshed == 1
         r = await client.post("/v1/crew/bot-messaging/channels", json={"name": "!!!"})
         assert (r.status, (await r.json())["error"]["code"]) == (400, "invalid_request")
+
+    @pytest.mark.asyncio
+    async def test_a_listen_mode_that_is_not_a_string_is_a_400(self, client: Any) -> None:
+        for mode in ([], {}, 3, "loud"):
+            r = await client.put(
+                "/v1/crew/bot-messaging/conversations/launch/bots/momo/listen", json={"mode": mode}
+            )
+            assert (r.status, (await r.json())["error"]["code"]) == (400, "invalid_request")
 
     @pytest.mark.asyncio
     async def test_a_new_channel_with_an_unknown_member_writes_nothing(self, client: Any) -> None:

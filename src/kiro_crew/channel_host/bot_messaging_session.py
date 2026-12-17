@@ -89,13 +89,21 @@ def channel_session_spec(spec: dict[str, Any], session_key: str) -> dict[str, An
     out = dict(spec)
     prompt = out.get("prompt")
     out["prompt"] = chat_prompt(prompt if isinstance(prompt, str) else "", bot, channel, members)
-    if mounted:
-        out["mcpServers"] = {
-            **(out.get("mcpServers") or {}),
-            bot_messaging.SERVER: bot_messaging.facade(bot),
-        }
+    servers = dict(out.get("mcpServers") or {})
+    existing = servers.get(bot_messaging.SERVER)
+    # The Bot's own spec has the last word: a disabled entry stays off, and a tool
+    # selection it made for the server is kept, never widened to the whole server.
+    disabled = isinstance(existing, dict) and existing.get("disabled") is True
+    if mounted and not disabled:
+        kept = existing if isinstance(existing, dict) else {}
+        servers[bot_messaging.SERVER] = {**kept, **bot_messaging.facade(bot)}
+        out["mcpServers"] = servers
         tools = list(out.get("tools") or [])
-        if "*" not in tools and f"@{bot_messaging.SERVER}" not in tools:
+        named = any(
+            t == f"@{bot_messaging.SERVER}" or str(t).startswith(f"@{bot_messaging.SERVER}/")
+            for t in tools
+        )
+        if "*" not in tools and not named:
             tools.append(f"@{bot_messaging.SERVER}")
         out["tools"] = tools
     return out
