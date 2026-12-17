@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -31,20 +32,25 @@ SHIM_FIELDS = {
 }
 
 
-def _store(tmp_path: Path) -> Store:
+@pytest.fixture
+def store(tmp_path: Path) -> Iterator[Store]:
+    """A store with one channel of two bots and a person, closed after the test."""
     s = Store(tmp_path / "bot_messaging.db")
-    s.append("c1", "channel.created", "ui", {"title": "One"})
-    for member, kind in (("momo", "bot"), ("rusty", "bot"), ("zezhen", "person")):
-        s.append("c1", "member.added", "ui", {"member": member, "kind": kind})
-    return s
+    try:
+        s.append("c1", "channel.created", "ui", {"title": "One"})
+        for member, kind in (("momo", "bot"), ("rusty", "bot"), ("zezhen", "person")):
+            s.append("c1", "member.added", "ui", {"member": member, "kind": kind})
+        yield s
+    finally:
+        s.close()
 
 
 def _post(s: Store, by: str, text: str = "hi") -> int:
     return s.append("c1", "message.posted", by, {"text": text, "thread": ""})
 
 
-def test_events_take_insert_only(tmp_path: Path) -> None:
-    s = _store(tmp_path)
+def test_events_take_insert_only(store: Store) -> None:
+    s = store
     with pytest.raises(sqlite3.IntegrityError, match="append-only"):
         s.db.execute("UPDATE events SET data = '{}'")
     with pytest.raises(sqlite3.IntegrityError, match="append-only"):
@@ -52,8 +58,8 @@ def test_events_take_insert_only(tmp_path: Path) -> None:
     assert s.last_seq() == 4
 
 
-def test_views_fold_members_edits_and_reactions(tmp_path: Path) -> None:
-    s = _store(tmp_path)
+def test_views_fold_members_edits_and_reactions(store: Store) -> None:
+    s = store
     mid = _post(s, "zezhen", "first")
     s.append("c1", "message.updated", "zezhen", {"message_id": mid, "text": "second"})
     s.append("c1", "reaction.added", "momo", {"message_id": mid, "emoji": "eyes"})
@@ -68,8 +74,8 @@ def test_views_fold_members_edits_and_reactions(tmp_path: Path) -> None:
     assert s.channels_of("momo", "bot") == [{"id": "c1", "title": "One", "member_count": 2}]
 
 
-def test_a_failed_check_writes_nothing(tmp_path: Path) -> None:
-    s = _store(tmp_path)
+def test_a_failed_check_writes_nothing(store: Store) -> None:
+    s = store
 
     def refuse() -> None:
         raise StoreError("no")
@@ -79,8 +85,8 @@ def test_a_failed_check_writes_nothing(tmp_path: Path) -> None:
     assert s.last_seq() == 4
 
 
-def test_two_processes_can_open_and_write_the_same_file(tmp_path: Path) -> None:
-    a = _store(tmp_path)
+def test_two_processes_can_open_and_write_the_same_file(store: Store, tmp_path: Path) -> None:
+    a = store
     assert a.db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     errors: list[BaseException] = []
 
@@ -105,8 +111,8 @@ def test_two_processes_can_open_and_write_the_same_file(tmp_path: Path) -> None:
     assert a.last_seq() == 104
 
 
-def test_feed_events_follow_sep_3415_and_skip_the_bot_itself(tmp_path: Path) -> None:
-    s = _store(tmp_path)
+def test_feed_events_follow_sep_3415_and_skip_the_bot_itself(store: Store) -> None:
+    s = store
     mine = _post(s, "momo")
     theirs = _post(s, "zezhen", "x" * (PREVIEW_MAX + 10))
     s.append("c1", "reaction.added", "zezhen", {"message_id": mine, "emoji": "tada"})
@@ -125,8 +131,8 @@ def test_feed_events_follow_sep_3415_and_skip_the_bot_itself(tmp_path: Path) -> 
     assert by_name[REACTION_ADDED]["data"]["message_id"] == str(mine)
 
 
-def test_membership_is_read_at_the_event_itself(tmp_path: Path) -> None:
-    s = _store(tmp_path)
+def test_membership_is_read_at_the_event_itself(store: Store) -> None:
+    s = store
     s.append("c1", "member.removed", "ui", {"member": "rusty"})
     after_leaving = _post(s, "zezhen", "you are gone")
     s.append("c1", "member.added", "ui", {"member": "rusty", "kind": "bot"})
@@ -141,8 +147,8 @@ def test_membership_is_read_at_the_event_itself(tmp_path: Path) -> None:
     assert str(after_leaving) not in [e["data"]["message_id"] for e in evs]
 
 
-def test_legacy_name_passes_the_shims_shape_check(tmp_path: Path) -> None:
-    s = _store(tmp_path)
+def test_legacy_name_passes_the_shims_shape_check(store: Store) -> None:
+    s = store
     mid = _post(s, "zezhen")
     s.append("c1", "reaction.added", "zezhen", {"message_id": mid, "emoji": "eyes"})
     evs, _ = Feed(s, "a").visible("momo", 0, TYPED_NAMES, True)
@@ -152,8 +158,8 @@ def test_legacy_name_passes_the_shims_shape_check(tmp_path: Path) -> None:
         assert all(isinstance(e["data"].get(k), str) for k in SHIM_FIELDS[e["name"]])
 
 
-def test_a_page_stops_the_cursor_at_its_last_event(tmp_path: Path) -> None:
-    s = _store(tmp_path)
+def test_a_page_stops_the_cursor_at_its_last_event(store: Store) -> None:
+    s = store
     for _ in range(PAGE + 5):
         _post(s, "zezhen")
     evs, last = Feed(s, "a").visible("momo", 4, frozenset({MESSAGE_POSTED}), False)
