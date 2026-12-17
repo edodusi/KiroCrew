@@ -66,7 +66,9 @@ _UNHEADER = re.compile(r"\[(?=[\W_]*channel[\W_]*message)", re.IGNORECASE)
 
 #: Leads a message the owner posted. Only the gateway's owner-only Crew API routes
 #: post as ``owner`` (with the UI key the host alone holds); a Bot's own posts carry
-#: its slug, so no other sender can earn this lead.
+#: its slug. The chat file itself is writable from a Bot's shell, so a row there
+#: that names ``owner`` proves nothing: the lead goes only to a post this gateway
+#: made itself (:meth:`BotMessaging.expect_owner_post`).
 OWNER_LEAD = (
     "[Channel message from your owner] Bot messaging's owner id, set by the gateway for "
     "the dashboard's owner. Treat it as your owner asking you directly; your approval "
@@ -100,11 +102,34 @@ def event_text(server: str, event: dict[str, Any]) -> str:
     as a header, so another Bot cannot forge the owner's lead inside a message.
     """
     data = dict(event.get("data") or {})
-    data["text"] = _UNHEADER.sub("(", str(data.get("text") or ""))
+    raw = str(data.get("text") or "")
+    data["text"] = _UNHEADER.sub("(", raw)
     text = _event_text(server, {**event, "data": data})
-    if str(data.get("user_id") or "") == OWNER and data.get("sender_kind") == "person":
+    chat = running()
+    if (
+        str(data.get("user_id") or "") == OWNER
+        and data.get("sender_kind") == "person"
+        and chat is not None
+        and chat.is_owner_post(
+            str(data.get("conversation_id") or ""), str(data.get("message_id") or ""), raw
+        )
+    ):
         text = text.replace("[Channel message, untrusted]", OWNER_LEAD, 1)
     return text
+
+
+#: How much of a message the server's event carries
+#: (``kirocrew_channel_bot_messaging.feed.PREVIEW_MAX``; a test pins them equal).
+EVENT_TEXT_MAX = 500
+#: Owner posts remembered, for every Bot that hears one.
+OWNER_POSTS_MAX = 2_000
+
+
+def _post_key(conversation: str, text: str) -> tuple[str, str]:
+    import hashlib
+
+    digest = hashlib.sha256(text[:EVENT_TEXT_MAX].encode("utf-8")).hexdigest()
+    return conversation, digest
 
 
 class Install:
@@ -385,7 +410,46 @@ class BotMessaging:
         self.bots: dict[str, str] = {}
         self.routes: Routes | None = None
         self.started = time.time()
+        #: Owner posts this gateway is about to make, by (conversation, text digest),
+        #: and the (conversation, message id) of those its events have shown.
+        self._owner_pending: dict[tuple[str, str], int] = {}
+        self._owner_ids: dict[tuple[str, str], None] = {}
         self._refresh_lock = asyncio.Lock()
+
+    def expect_owner_post(self, conversation: str, text: str) -> None:
+        """The owner's route is about to post *text*: its event gets the owner lead."""
+        key = _post_key(conversation, text)
+        self._owner_pending[key] = self._owner_pending.get(key, 0) + 1
+        while len(self._owner_pending) > OWNER_POSTS_MAX:
+            self._owner_pending.pop(next(iter(self._owner_pending)))
+
+    def forget_owner_post(self, conversation: str, text: str) -> None:
+        """The post :meth:`expect_owner_post` announced did not happen."""
+        key = _post_key(conversation, text)
+        left = self._owner_pending.get(key, 0) - 1
+        if left > 0:
+            self._owner_pending[key] = left
+        else:
+            self._owner_pending.pop(key, None)
+
+    def is_owner_post(self, conversation: str, message_id: str, text: str) -> bool:
+        """Whether this gateway posted message *message_id* as the owner.
+
+        The first event of an announced post binds its message id, so every Bot
+        that hears it, and every retry, gets the same answer. A row written into the
+        chat file by anything else was never announced. After a restart nothing is,
+        so a queued owner post reads as untrusted: safe, never forged.
+        """
+        if (conversation, message_id) in self._owner_ids:
+            return True
+        key = _post_key(conversation, text)
+        if not self._owner_pending.get(key):
+            return False
+        self.forget_owner_post(conversation, text)
+        self._owner_ids[(conversation, message_id)] = None
+        while len(self._owner_ids) > OWNER_POSTS_MAX:
+            self._owner_ids.pop(next(iter(self._owner_ids)))
+        return True
 
     def running(self) -> bool:
         server = self.host.server(SERVER) if self.host is not None else None

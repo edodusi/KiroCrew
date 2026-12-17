@@ -208,9 +208,16 @@ async def _post_message(request: web.Request) -> web.Response:
     text = (await _body(request)).get("text")
     if not isinstance(text, str) or not text.strip():
         raise _Refused(400, "invalid_request", "text must be a non-empty string")
-    posted = await _call(
-        "post_as_person", {"person": _owner(), "conversation": channel, "text": text}
-    )
+    chat = _chat()
+    # Announced first: the event can reach a Bot before this call returns.
+    chat.expect_owner_post(channel, text)
+    try:
+        posted = await _call(
+            "post_as_person", {"person": _owner(), "conversation": channel, "text": text}
+        )
+    except BaseException:
+        chat.forget_owner_post(channel, text)
+        raise
     rows = (await _call("list_messages", {"conversation": channel, "limit": 50}))["messages"]
     row = next((r for r in rows if r["message_id"] == posted["message_id"]), None)
     if row is None:

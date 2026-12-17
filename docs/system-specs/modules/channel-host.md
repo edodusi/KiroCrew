@@ -109,7 +109,12 @@ longer its parent.
   gives its essentials the Bot's own template documents only. A message the owner
   posted is led as the owner's (`bot_messaging.OWNER_LEAD`): only the gateway's
   owner-only routes post as `owner`, with the UI key the host alone holds.
-  Everyone else's stays `[Channel message, untrusted]`. The lead goes only to a
+  Everyone else's stays `[Channel message, untrusted]`. The chat file is writable
+  from a Bot's shell, so the lead also needs the gateway's own record of the post:
+  the owner's route announces it before posting (`BotMessaging.expect_owner_post`),
+  and its first event binds the message id (`is_owner_post`). A row naming
+  `owner` that the gateway never posted, and any owner post queued across a
+  restart, reads as untrusted. The lead goes only to a
   message whose sender is the person `owner` (`sender_kind`), no Bot record takes
   the slug `owner` (`bot_messaging.bots_of`), and the `[` of anything in a
   sender's text that reads as `[Channel message` (glued to a character, with

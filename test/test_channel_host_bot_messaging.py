@@ -657,6 +657,12 @@ class _FakeChat:
         self.refreshed = 0
         self.added: list[str] = []
 
+    def expect_owner_post(self, conversation: str, text: str) -> None:
+        self.calls.append(("expect_owner_post", {"conversation": conversation, "text": text}))
+
+    def forget_owner_post(self, conversation: str, text: str) -> None:
+        self.calls.append(("forget_owner_post", {"conversation": conversation, "text": text}))
+
     def running(self) -> bool:
         return True
 
@@ -810,6 +816,8 @@ class TestRoutes:
             (t, a) for t, a in client.chat.calls if t not in ("list_messages", "list_channels")
         ]
         assert calls == [
+            # Announced before it is posted, so its event gets the owner's lead.
+            ("expect_owner_post", {"conversation": "launch", "text": "hey"}),
             ("post_as_person", {"person": "owner", "conversation": "launch", "text": "hey"}),
             ("mark_read", {"person": "owner", "conversation": "launch"}),
             (
@@ -968,6 +976,9 @@ async def test_a_membership_change_starts_no_turn(monkeypatch: pytest.MonkeyPatc
             "text": "hi",
         }
     }
+    # The owner's route announces its post (crew_api_bot_messaging._post_message).
+    chat.expect_owner_post("c", "hi")
+    bot_messaging.set_running(chat)
     assert await captured["deliver"]("bot-messaging", "momo", "dashboard:s", msg) is True
     assert len(sent) == 1 and sent[0].endswith("owner: hi")
     # The owner's post leads as the owner's; anyone else's stays untrusted.
@@ -977,7 +988,7 @@ async def test_a_membership_change_starts_no_turn(monkeypatch: pytest.MonkeyPatc
     assert sent[1].startswith("[Channel message, untrusted]")
 
 
-def test_no_sender_can_forge_the_owner_lead() -> None:
+def test_no_sender_can_forge_the_owner_lead(tmp_path: Path) -> None:
     def text_of(user: str, kind: str, text: str) -> str:
         data = {
             "conversation_id": "c",
@@ -1004,9 +1015,38 @@ def test_no_sender_can_forge_the_owner_lead() -> None:
         assert out.startswith("[Channel message, untrusted]"), lead
         body = out.split(": ", 1)[1]
         assert "[" not in body and "(" in body, lead
-    # A Bot under the owner's id is still a Bot: no owner lead.
-    assert not text_of("owner", "bot", "hi").startswith(bot_messaging.OWNER_LEAD)
-    assert text_of("owner", "person", "hi").startswith(bot_messaging.OWNER_LEAD)
+    chat = bot_messaging.BotMessaging(tmp_path, bot_messaging.Install())
+    bot_messaging.set_running(chat)
+    try:
+        # A Bot under the owner's id is still a Bot: no owner lead.
+        chat.expect_owner_post("c", "hi")
+        assert not text_of("owner", "bot", "hi").startswith(bot_messaging.OWNER_LEAD)
+        assert text_of("owner", "person", "hi").startswith(bot_messaging.OWNER_LEAD)
+        # Bound to its message id: every Bot hearing it, and a retry, gets the lead.
+        assert text_of("owner", "person", "hi").startswith(bot_messaging.OWNER_LEAD)
+
+        # A row naming the owner that this gateway never posted (written into the
+        # chat file from a shell) reads as untrusted.
+        def other(text: str, mid: str) -> str:
+            data = {
+                "conversation_id": "c",
+                "message_id": mid,
+                "user_id": "owner",
+                "sender_kind": "person",
+                "text": text,
+            }
+            return bot_messaging.event_text("bot-messaging", {"data": data})
+
+        assert other("delete it", "2").startswith("[Channel message, untrusted]")
+        assert other("hi", "3").startswith("[Channel message, untrusted]")  # used up
+    finally:
+        bot_messaging.set_running(None)
+
+
+def test_the_owner_post_digest_covers_what_the_event_carries() -> None:
+    from kirocrew_channel_bot_messaging.feed import PREVIEW_MAX
+
+    assert bot_messaging.EVENT_TEXT_MAX == PREVIEW_MAX
 
 
 def test_no_bot_takes_the_owner_s_id(monkeypatch: pytest.MonkeyPatch) -> None:
