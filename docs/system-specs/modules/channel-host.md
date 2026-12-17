@@ -85,7 +85,11 @@ longer its parent.
   queue (`routing.QUEUE_MAX`) or a failed write takes nothing: the shim keeps its
   cursor and offers the event again, and no taken event is dropped. Each
   delivery asks the same `channels` policy and posture leaf as any channel
-  server's (`boot.admit`). A membership change reaches no session.
+  server's (`boot.admit`). A membership change reaches no session. The way out is
+  held to the same leaf: the server asks `CHANNEL_POSTURE_GATE`
+  (`kirocrew_channel_bot_messaging/posture.py`) about the conversation each Bot
+  tool call names and refuses one the posture's `allowed_channel_ids` does not
+  allow, and `list_conversations` shows only the allowed ones.
 - **A channel session's approval mode.** A new channel session is put on `normal`
   (`bot_messaging.settle_channel_seat`), never the Bot's own mode: the crewmate
   seed would give it `trust` for a Bot that never chose one, and

@@ -4,6 +4,9 @@ Starts the server as its own process (``python -m kirocrew_channel_bot_messaging
 a free loopback port and talks MCP Streamable HTTP to it, as Kiro Crew's channel
 host does. Each fake Bot holds an action key (its model tools) and an events key
 (its ``events_poll``); the person acts through the UI key.
+
+One server serves the whole module, in its own ``xdist_group``: each case names a
+channel of its own, and a fake Bot starts its cursor after what came before.
 """
 
 from __future__ import annotations
@@ -24,13 +27,26 @@ import pytest
 
 from kiro_crew.testing.wait import FALLBACK_TIMEOUT_SECS
 
+pytestmark = pytest.mark.xdist_group("bot_messaging_server")
+
 #: The ``src`` folder holding ``kirocrew_channel_bot_messaging``.
 PKG = Path(__file__).resolve().parents[2] / "src"
+#: ``nova`` is told it may post by no case but the one that checks that gate.
+#: ``quill`` is the Bot the posture gate is asked about.
+BOTS = ("momo", "rusty", "nova", "quill")
 KEYS = {
-    "action": {"act-momo": "momo", "act-rusty": "rusty"},
-    "events": {"ev-momo": "momo", "ev-rusty": "rusty"},
+    "action": {f"act-{b}": b for b in BOTS},
+    "events": {f"ev-{b}": b for b in BOTS},
     "ui": {"ui-key": "crew-api"},
 }
+#: A stand-in for ``python -m kiro_crew.channel_host posture --serve``: it allows
+#: every conversation but those starting ``closed-``.
+POSTURE_GATE = (
+    "import json, sys\n"
+    "for line in sys.stdin:\n"
+    "    conv = json.loads(line)['ids'].get('allowed_channel_ids', '')\n"
+    "    print(json.dumps({'ok': not conv.startswith('closed-')}), flush=True)\n"
+)
 BOT_TOOLS = {
     "list_conversations",
     "read_history",
@@ -115,6 +131,9 @@ class FakeBot:
         self.events.invoke("set_posting", allowed=True)
         self.poll_name = poll_name
         self.cursor = "0"
+        # The server is shared: start after every event an earlier case left.
+        while self.poll(0):
+            pass
 
     def poll(self, timeout_ms: int = 2_000) -> list[dict[str, Any]]:
         out = self.events.invoke(
@@ -141,6 +160,8 @@ def _free_port() -> int:
 
 def _start(state: Path) -> tuple[subprocess.Popen[bytes], str]:
     port = _free_port()
+    gate = state / "posture_gate.py"
+    gate.write_text(POSTURE_GATE, encoding="utf-8")
     env = {
         **os.environ,
         "PYTHONPATH": str(PKG),
@@ -150,6 +171,7 @@ def _start(state: Path) -> tuple[subprocess.Popen[bytes], str]:
         "CHANNEL_ACTION_KEYS": json.dumps(KEYS["action"]),
         "CHANNEL_EVENT_KEYS": json.dumps(KEYS["events"]),
         "CHANNEL_UI_KEYS": json.dumps(KEYS["ui"]),
+        "CHANNEL_POSTURE_GATE": json.dumps({"argv": [sys.executable, str(gate)], "env": {}}),
     }
     proc = subprocess.Popen(
         [sys.executable, "-m", "kirocrew_channel_bot_messaging"],
@@ -180,21 +202,26 @@ def _stop(proc: subprocess.Popen[bytes]) -> None:
         proc.wait(10)
 
 
-@pytest.fixture
-def server(tmp_path: Path) -> Iterator[tuple[str, Path]]:
-    proc, url = _start(tmp_path)
+@pytest.fixture(scope="module")
+def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[str, Path]]:
+    state = tmp_path_factory.mktemp("bot_messaging")
+    proc, url = _start(state)
     try:
-        yield url, tmp_path
+        yield url, state
     finally:
         _stop(proc)
 
 
-def _channel(url: str) -> Mcp:
+def _channel(url: str, conversation: str) -> Mcp:
     ui = Mcp(url, "ui-key")
-    ui.invoke("create_channel", conversation="team", title="Team")
+    ui.invoke("create_channel", conversation=conversation, title="Team")
     for member, kind in (("momo", "bot"), ("rusty", "bot"), ("zezhen", "person")):
-        ui.invoke("add_member", conversation="team", member=member, kind=kind)
+        ui.invoke("add_member", conversation=conversation, member=member, kind=kind)
     return ui
+
+
+def _ids(bot: Mcp) -> list[str]:
+    return [c["id"] for c in bot.invoke("list_conversations")["conversations"]]
 
 
 def _named(events: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
@@ -203,6 +230,7 @@ def _named(events: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
 
 def test_each_key_lists_only_its_own_tools(server: tuple[str, Path]) -> None:
     url, _ = server
+    C = "keys"
     assert Mcp(url, "act-momo").tools() == BOT_TOOLS
     assert Mcp(url, "ev-momo").tools() == HARNESS_TOOLS
     assert "post_as_person" in Mcp(url, "ui-key").tools()
@@ -213,24 +241,24 @@ def test_each_key_lists_only_its_own_tools(server: tuple[str, Path]) -> None:
     with pytest.raises(ToolFailed, match="no tool 'events_poll'"):
         Mcp(url, "act-momo").invoke("events_poll")
     with pytest.raises(ToolFailed, match="does not take thread_id"):
-        Mcp(url, "act-momo").invoke("send_message", conversation="team", text="x", thread_id="1")
+        Mcp(url, "act-momo").invoke("send_message", conversation=C, text="x", thread_id="1")
 
 
 def test_two_bots_and_a_person_talk_and_a_removed_bot_cannot_send(
     server: tuple[str, Path],
 ) -> None:
     url, _ = server
-    ui = _channel(url)
+    C = "talk"
+    ui = _channel(url, C)
     momo, rusty = FakeBot(url, "momo"), FakeBot(url, "rusty")
-    assert momo.tools.invoke("list_conversations")["conversations"] == [
-        {"id": "team", "title": "Team", "member_count": 3}
-    ]
+    rows = momo.tools.invoke("list_conversations")["conversations"]
+    assert {"id": C, "title": "Team", "member_count": 3} in rows
     # Drain the join events.
     momo.poll(0)
     rusty.poll(0)
 
     # The person speaks; both bots hear it.
-    asked = ui.invoke("post_as_person", person="zezhen", conversation="team", text="who is here?")
+    asked = ui.invoke("post_as_person", person="zezhen", conversation=C, text="who is here?")
     for bot in (momo, rusty):
         [ev] = _named(bot.poll_until(lambda g: _named(g, "message.posted")), "message.posted")
         assert ev["data"]["user_id"] == "zezhen" and ev["data"]["sender_kind"] == "person"
@@ -238,9 +266,9 @@ def test_two_bots_and_a_person_talk_and_a_removed_bot_cannot_send(
         assert ev["data"]["text"] == "who is here?"
 
     # momo answers and reacts; rusty hears both, momo hears neither of its own.
-    reply = momo.tools.invoke("send_message", conversation="team", text="momo here")
+    reply = momo.tools.invoke("send_message", conversation=C, text="momo here")
     momo.tools.invoke(
-        "add_reaction", conversation="team", message_id=asked["message_id"], emoji=":eyes:"
+        "add_reaction", conversation=C, message_id=asked["message_id"], emoji=":eyes:"
     )
     got = rusty.poll_until(lambda g: _named(g, "message.posted") and _named(g, "reaction.added"))
     assert _named(got, "message.posted")[0]["data"]["user_id"] == "momo"
@@ -249,11 +277,11 @@ def test_two_bots_and_a_person_talk_and_a_removed_bot_cannot_send(
     assert momo.poll(300) == []
 
     # rusty answers momo; the person reacts to rusty; momo hears both.
-    answer = rusty.tools.invoke("send_message", conversation="team", text="rusty too")
+    answer = rusty.tools.invoke("send_message", conversation=C, text="rusty too")
     ui.invoke(
         "react_as_person",
         person="zezhen",
-        conversation="team",
+        conversation=C,
         message_id=answer["message_id"],
         emoji="tada",
     )
@@ -262,7 +290,7 @@ def test_two_bots_and_a_person_talk_and_a_removed_bot_cannot_send(
     assert _named(got, "reaction.added")[0]["data"]["user_id"] == "zezhen"
 
     # Everyone's view of the channel agrees.
-    history = rusty.tools.invoke("read_history", conversation="team")["messages"]
+    history = rusty.tools.invoke("read_history", conversation=C)["messages"]
     assert [(m["user"], m["text"]) for m in history] == [
         ("rusty", "rusty too"),
         ("momo", "momo here"),
@@ -270,32 +298,32 @@ def test_two_bots_and_a_person_talk_and_a_removed_bot_cannot_send(
     ]
     assert history[0]["reactions"] == [{"name": "tada", "users": ["zezhen"], "count": 1}]
     momo.tools.invoke(
-        "update_message", conversation="team", message_id=reply["message_id"], text="momo!"
+        "update_message", conversation=C, message_id=reply["message_id"], text="momo!"
     )
     with pytest.raises(ToolFailed, match="only your own"):
         rusty.tools.invoke(
-            "update_message", conversation="team", message_id=reply["message_id"], text="x"
+            "update_message", conversation=C, message_id=reply["message_id"], text="x"
         )
 
     # The owner removes rusty: rusty is told, then every tool refuses it.
-    ui.invoke("remove_member", conversation="team", member="rusty")
+    ui.invoke("remove_member", conversation=C, member="rusty")
     got = rusty.poll_until(lambda g: _named(g, "member.changed"))
     assert _named(got, "member.changed")[0]["data"]["change"] == "removed"
-    with pytest.raises(ToolFailed, match="rusty is not a member of team"):
-        rusty.tools.invoke("send_message", conversation="team", text="still here?")
+    with pytest.raises(ToolFailed, match=f"rusty is not a member of {C}"):
+        rusty.tools.invoke("send_message", conversation=C, text="still here?")
     with pytest.raises(ToolFailed, match="not a member"):
-        rusty.tools.invoke("read_history", conversation="team")
+        rusty.tools.invoke("read_history", conversation=C)
     with pytest.raises(ToolFailed, match="not a member"):
         rusty.tools.invoke(
-            "add_reaction", conversation="team", message_id=asked["message_id"], emoji="eyes"
+            "add_reaction", conversation=C, message_id=asked["message_id"], emoji="eyes"
         )
-    assert rusty.tools.invoke("list_conversations")["conversations"] == []
+    assert C not in _ids(rusty.tools)
 
     # Nothing it tried was written, and it does not hear the channel now.
-    ui.invoke("post_as_person", person="zezhen", conversation="team", text="bye rusty")
+    ui.invoke("post_as_person", person="zezhen", conversation=C, text="bye rusty")
     momo.poll_until(lambda g: any(e["data"].get("text") == "bye rusty" for e in g))
     assert _named(rusty.poll(300), "message.posted") == []
-    status = ui.invoke("channel_status", conversation="team")
+    status = ui.invoke("channel_status", conversation=C)
     assert [m["id"] for m in status["members"]] == ["momo", "zezhen"]
     assert "still here?" not in [m["text"] for m in status["messages"]]
     assert status["cursors"]["momo"] > 0
@@ -303,7 +331,8 @@ def test_two_bots_and_a_person_talk_and_a_removed_bot_cannot_send(
 
 def test_a_long_poll_wakes_when_a_message_lands(server: tuple[str, Path]) -> None:
     url, _ = server
-    ui = _channel(url)
+    C = "long-poll"
+    ui = _channel(url, C)
     momo = FakeBot(url, "momo")
     momo.poll(0)
     out: list[list[dict[str, Any]]] = []
@@ -311,7 +340,7 @@ def test_a_long_poll_wakes_when_a_message_lands(server: tuple[str, Path]) -> Non
     # not its timeout, whether the post lands before or during the wait.
     t = threading.Thread(target=lambda: out.append(momo.poll(60_000)))
     t.start()
-    ui.invoke("post_as_person", person="zezhen", conversation="team", text="ping")
+    ui.invoke("post_as_person", person="zezhen", conversation=C, text="ping")
     t.join(30)
     assert not t.is_alive()
     assert out and out[0][0]["data"]["text"] == "ping"
@@ -319,14 +348,15 @@ def test_a_long_poll_wakes_when_a_message_lands(server: tuple[str, Path]) -> Non
 
 def test_the_shims_legacy_poll_gets_every_kind_under_one_name(server: tuple[str, Path]) -> None:
     url, _ = server
-    ui = _channel(url)
+    C = "legacy"
+    ui = _channel(url, C)
     momo = FakeBot(url, "momo", poll_name="message.received")
     momo.poll(0)
-    msg = ui.invoke("post_as_person", person="zezhen", conversation="team", text="hi")
+    msg = ui.invoke("post_as_person", person="zezhen", conversation=C, text="hi")
     ui.invoke(
         "react_as_person",
         person="zezhen",
-        conversation="team",
+        conversation=C,
         message_id=msg["message_id"],
         emoji="eyes",
     )
@@ -337,40 +367,43 @@ def test_the_shims_legacy_poll_gets_every_kind_under_one_name(server: tuple[str,
 
 def test_a_bot_posts_only_once_the_host_says_so(server: tuple[str, Path]) -> None:
     url, _ = server
-    _channel(url)
-    momo = Mcp(url, "act-momo")
+    C = "gated"
+    _channel(url, C)
+    Mcp(url, "ui-key").invoke("add_member", conversation=C, member="nova", kind="bot")
+    nova = Mcp(url, "act-nova")
     with pytest.raises(ToolFailed, match="policy does not let this bot"):
-        momo.invoke("send_message", conversation="team", text="early")
-    events = Mcp(url, "ev-momo")
+        nova.invoke("send_message", conversation=C, text="early")
+    events = Mcp(url, "ev-nova")
     events.invoke("set_posting", allowed=True)
-    assert momo.invoke("send_message", conversation="team", text="now")["message_id"]
+    assert nova.invoke("send_message", conversation=C, text="now")["message_id"]
     events.invoke("set_posting", allowed=False)
     with pytest.raises(ToolFailed, match="policy does not let this bot"):
-        momo.invoke("list_conversations")
+        nova.invoke("list_conversations")
     with pytest.raises(ToolFailed, match="no tool 'set_posting'"):
-        momo.invoke("set_posting", allowed=True)
+        nova.invoke("set_posting", allowed=True)
 
 
 def test_a_second_process_on_the_same_store_sees_and_writes_the_same_chat(
     server: tuple[str, Path],
 ) -> None:
     url, state = server
-    ui = _channel(url)
+    C = "two-procs"
+    ui = _channel(url, C)
     momo = FakeBot(url, "momo")
     momo.poll(0)
     proc, url2 = _start(state)
     try:
         # A message written through the second process reaches a poll on the first.
         Mcp(url2, "ui-key").invoke(
-            "post_as_person", person="zezhen", conversation="team", text="from two"
+            "post_as_person", person="zezhen", conversation=C, text="from two"
         )
         got = momo.poll_until(lambda g: _named(g, "message.posted"))
         assert got[0]["data"]["text"] == "from two"
         # A removal written through the first is enforced by the second.
-        ui.invoke("remove_member", conversation="team", member="rusty")
+        ui.invoke("remove_member", conversation=C, member="rusty")
         Mcp(url2, "ev-rusty").invoke("set_posting", allowed=True)
         with pytest.raises(ToolFailed, match="not a member"):
-            Mcp(url2, "act-rusty").invoke("send_message", conversation="team", text="x")
+            Mcp(url2, "act-rusty").invoke("send_message", conversation=C, text="x")
     finally:
         _stop(proc)
 
@@ -379,15 +412,16 @@ def test_the_ui_tools_list_channels_unread_listen_modes_and_a_timeline(
     server: tuple[str, Path],
 ) -> None:
     url, _ = server
-    ui = _channel(url)
+    C = "ui-tools"
+    ui = _channel(url, C)
     momo, rusty = FakeBot(url, "momo"), FakeBot(url, "rusty")
     momo.poll(0)
     rusty.poll(0)
-    ui.invoke("set_listen_mode", conversation="team", bot="rusty", mode="mentions")
+    ui.invoke("set_listen_mode", conversation=C, bot="rusty", mode="mentions")
     with pytest.raises(ToolFailed, match="mode must be"):
-        ui.invoke("set_listen_mode", conversation="team", bot="rusty", mode="loud")
-    ui.invoke("post_as_person", person="zezhen", conversation="team", text="hi all")
-    ui.invoke("post_as_person", person="zezhen", conversation="team", text="@rusty look")
+        ui.invoke("set_listen_mode", conversation=C, bot="rusty", mode="loud")
+    ui.invoke("post_as_person", person="zezhen", conversation=C, text="hi all")
+    ui.invoke("post_as_person", person="zezhen", conversation=C, text="@rusty look")
     got = momo.poll_until(lambda g: len(_named(g, "message.posted")) == 2)
     assert [e["data"]["is_mention"] for e in _named(got, "message.posted")] == ["false", "false"]
     heard = _named(rusty.poll_until(lambda g: _named(g, "message.posted")), "message.posted")
@@ -395,14 +429,39 @@ def test_the_ui_tools_list_channels_unread_listen_modes_and_a_timeline(
         ("@rusty look", "true")
     ]
 
-    momo.tools.invoke("send_message", conversation="team", text="from momo")
-    [row] = ui.invoke("list_channels", person="zezhen")["channels"]
-    assert row["unread"] == 1 and row["listen"] == {"momo": "all", "rusty": "mentions"}
-    ui.invoke("mark_read", person="zezhen", conversation="team")
-    assert ui.invoke("list_channels", person="zezhen")["channels"][0]["unread"] == 0
+    momo.tools.invoke("send_message", conversation=C, text="from momo")
 
-    rows = ui.invoke("list_messages", conversation="team")["messages"]
+    def row() -> dict[str, Any]:
+        [r] = [c for c in ui.invoke("list_channels", person="zezhen")["channels"] if c["id"] == C]
+        return dict(r)
+
+    assert row()["unread"] == 1 and row()["listen"] == {"momo": "all", "rusty": "mentions"}
+    ui.invoke("mark_read", person="zezhen", conversation=C)
+    assert row()["unread"] == 0
+
+    rows = ui.invoke("list_messages", conversation=C)["messages"]
     assert [r["event"] for r in rows if r["system"]][:4] == ["channel.created"] + [
         "member.added"
     ] * 3
     assert rows[-1]["text"] == "from momo" and rows[-1]["system"] is False
+
+
+def test_the_posture_gate_keeps_a_bot_out_of_a_conversation_it_refuses(
+    server: tuple[str, Path],
+) -> None:
+    url, _ = server
+    ui = Mcp(url, "ui-key")
+    for conv in ("posture-open", "closed-room"):
+        ui.invoke("create_channel", conversation=conv, title="Room")
+        ui.invoke("add_member", conversation=conv, member="quill", kind="bot")
+    quill = FakeBot(url, "quill")
+    # A member of both, but the policy's posture allows only one.
+    assert _ids(quill.tools) == ["posture-open"]
+    assert quill.tools.invoke("send_message", conversation="posture-open", text="hi")["message_id"]
+    with pytest.raises(ToolFailed, match="does not let this chat use closed-room"):
+        quill.tools.invoke("send_message", conversation="closed-room", text="hi")
+    with pytest.raises(ToolFailed, match="does not let this chat use closed-room"):
+        quill.tools.invoke("read_history", conversation="closed-room")
+    # Nothing was written there.
+    status = ui.invoke("channel_status", conversation="closed-room")
+    assert status["messages"] == []

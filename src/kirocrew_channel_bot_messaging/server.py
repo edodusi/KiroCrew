@@ -21,9 +21,14 @@ Environment (set by the channel host):
 * ``CHANNEL_HOST_PID``: the host's pid; the server exits once it is gone
   (``__main__``).
 
+* ``CHANNEL_POSTURE_GATE``: JSON ``{argv, env}``, the command that asks Kiro Crew's
+  ``channels.posture`` ceiling whether a conversation may be used (:mod:`posture`).
+  Each bot tool call that names a conversation asks it, and ``list_conversations``
+  shows only the allowed ones. Unset (a test), nothing is asked.
+
 Other ``CHANNEL_*`` values the host passes every server (allowed senders, work
-dirs, the file and posture gates) are not read: membership replaces the sender
-list, bot messaging v1 has no files, and it has no account a posture could pin.
+dirs, the file gate) are not read: membership replaces the sender list, and bot
+messaging v1 has no files.
 Tool approvals are answered in the dashboard, as for every channel server.
 """
 
@@ -34,6 +39,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import anyio
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
@@ -54,6 +60,7 @@ from kirocrew_channel_bot_messaging.guard import (
     Keys,
     Posting,
 )
+from kirocrew_channel_bot_messaging.posture import PostureGate, parse_gate
 from kirocrew_channel_bot_messaging.store import Store
 
 INSTRUCTIONS = (
@@ -88,7 +95,14 @@ def create_server(env: Mapping[str, str]) -> MCPServer[Any]:
         _json_env(env, "CHANNEL_UI_KEYS"),
     )
     schemas: dict[str, tuple[str, frozenset[str]]] = {}
-    posting = Posting()
+    gate_spec = parse_gate(env.get("CHANNEL_POSTURE_GATE", ""))
+    gate = PostureGate(gate_spec) if gate_spec is not None else None
+
+    async def allowed(conversation: str) -> bool:
+        assert gate is not None
+        return await anyio.to_thread.run_sync(gate.conversation, conversation)
+
+    posting = Posting(allowed if gate is not None else None)
     mcp: MCPServer[Any] = MCPServer(
         "kirocrew-channel-bot-messaging",
         version="0.1.0",
@@ -105,7 +119,10 @@ def create_server(env: Mapping[str, str]) -> MCPServer[Any]:
     )
     async def list_conversations(ctx: Context) -> dict[str, Any]:
         bot = w.caller(ctx, AUDIENCE_MODEL)
-        return {"conversations": store.channels_of(bot, "bot")}
+        rows = store.channels_of(bot, "bot")
+        if posting.conversation is not None:
+            rows = [r for r in rows if await posting.conversation(r["id"])]
+        return {"conversations": rows}
 
     @mcp.tool(
         description="Read the latest messages of a channel you are in, newest first.",
