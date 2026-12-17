@@ -19159,7 +19159,8 @@
           "set_all_count": "Regras que mudam: {{changed}} de {{total}}. Regras desativadas continuam desativadas, e as bloqueadas ficam como estão: {{kept}}.",
           "slider_label": "Onde {{name}} vale",
           "disable_all_on": "Desativar todas as negações integradas está ativado por uma configuração antiga, então todas as regras integradas continuam desativadas.",
-          "disable_all_clear": "Desativar isso"
+          "disable_all_clear": "Desativar isso",
+          "min_lock": "A política da sua organização mantém esta regra em {{stop}} ou acima enquanto estiver ativada."
         },
         "section_group_danger": "Zona de perigo",
         "yolo_type_to_confirm": "Digite YOLO para ativar",

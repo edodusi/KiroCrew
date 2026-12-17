@@ -10614,7 +10614,8 @@
           "set_all_count": "Rules that change: {{changed}} of {{total}}. Rules that are off stay off, and locked rules stay as they are: {{kept}}.",
           "slider_label": "Where {{name}} applies",
           "disable_all_on": "Disable all built-in denies is on from an older setup, so every built-in rule stays off.",
-          "disable_all_clear": "Turn it off"
+          "disable_all_clear": "Turn it off",
+          "min_lock": "Your organization's policy keeps this rule at {{stop}} or higher while it is on."
         },
         "section_group_danger": "Danger zone",
         "yolo_type_to_confirm": "Type YOLO to turn it on",

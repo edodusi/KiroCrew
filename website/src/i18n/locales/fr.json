@@ -19159,7 +19159,8 @@
           "set_all_count": "Règles modifiées : {{changed}} sur {{total}}. Les règles désactivées le restent, et les règles verrouillées restent telles quelles : {{kept}}.",
           "slider_label": "Où s'applique {{name}}",
           "disable_all_on": "Désactiver tous les refus intégrés est activé par un ancien réglage, donc toutes les règles intégrées restent désactivées.",
-          "disable_all_clear": "Le désactiver"
+          "disable_all_clear": "Le désactiver",
+          "min_lock": "La politique de ton organisation maintient cette règle à {{stop}} ou plus tant qu’elle est activée."
         },
         "section_group_danger": "Zone de danger",
         "yolo_type_to_confirm": "Saisis YOLO pour l’activer",

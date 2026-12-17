@@ -19159,7 +19159,8 @@
           "set_all_count": "Reglas que cambian: {{changed}} de {{total}}. Las reglas desactivadas siguen desactivadas y las bloqueadas se quedan igual: {{kept}}.",
           "slider_label": "Dónde se aplica {{name}}",
           "disable_all_on": "Desactivar todas las denegaciones integradas está activado por una configuración anterior, así que todas las reglas integradas siguen desactivadas.",
-          "disable_all_clear": "Desactivarlo"
+          "disable_all_clear": "Desactivarlo",
+          "min_lock": "La política de tu organización mantiene esta regla en {{stop}} o más mientras está activada."
         },
         "section_group_danger": "Zona de peligro",
         "yolo_type_to_confirm": "Escribe YOLO para activarlo",

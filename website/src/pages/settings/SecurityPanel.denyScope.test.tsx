@@ -175,6 +175,34 @@ describe('SecurityPanel — deny rule scope', () => {
     await waitFor(() => expect(slider).not.toHaveAttribute('aria-disabled'))
   })
 
+  it('holds a rule at the policy minimum and says why', async () => {
+    const data = scoped()
+    data.user_added[1] = { ...data.user_added[1], scope: 'trust', scope_min: 'trust' }
+    await renderPanel(data)
+    const name = i18nT('pages.settings.securityPanel.denyScope.slider_label', { name: NOTED_PATTERN })
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(screen.getByTestId('deny-scope-min-lock')).toHaveTextContent(
+      i18nT('pages.settings.securityPanel.denyScope.min_lock', {
+        stop: i18nT('pages.settings.securityPanel.denyScope.stop_trust'),
+      }),
+    )
+    const slider = screen.getByRole('slider', { name })
+    // A stop below the minimum snaps back up to it, so nothing is written.
+    fireEvent.keyDown(slider, { key: 'ArrowLeft' })
+    fireEvent.keyUp(slider, { key: 'ArrowLeft' })
+    expect(api.setDeniedCommandScope).not.toHaveBeenCalled()
+    fireEvent.keyDown(slider, { key: 'ArrowRight' })
+    fireEvent.keyUp(slider, { key: 'ArrowRight' })
+    await waitFor(() => expect(api.setDeniedCommandScope).toHaveBeenCalledWith('yolo', ['user-2']))
+  })
+
+  it('shows no lock line with no policy minimum', async () => {
+    await renderPanel()
+    const name = i18nT('pages.settings.securityPanel.denyScope.slider_label', { name: NOTED_PATTERN })
+    fireEvent.click(screen.getByRole('button', { name }))
+    expect(screen.queryByTestId('deny-scope-min-lock')).not.toBeInTheDocument()
+  })
+
   it('asks before a built-in slider moves to Off', async () => {
     await renderPanel()
     fireEvent.click(screen.getAllByRole('button', { name: 'Show pattern' })[0])

@@ -19159,7 +19159,8 @@
           "set_all_count": "Regole che cambiano: {{changed}} su {{total}}. Le regole disattivate restano disattivate e quelle bloccate restano come sono: {{kept}}.",
           "slider_label": "Dove vale {{name}}",
           "disable_all_on": "Disattiva tutti i blocchi integrati è attivo da una configurazione precedente, quindi tutte le regole integrate restano disattivate.",
-          "disable_all_clear": "Disattivalo"
+          "disable_all_clear": "Disattivalo",
+          "min_lock": "La policy della tua organizzazione mantiene questa regola su {{stop}} o superiore finché è attiva."
         },
         "section_group_danger": "Zona di pericolo",
         "yolo_type_to_confirm": "Scrivi YOLO per attivarlo",

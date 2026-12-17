@@ -18237,7 +18237,8 @@
           "set_all_count": "변경되는 규칙: {{total}}개 중 {{changed}}개. 꺼진 규칙은 꺼진 채로, 잠긴 규칙은 그대로 둡니다: {{kept}}개.",
           "slider_label": "{{name}} 적용 범위",
           "disable_all_on": "이전 설정에서 기본 제공 거부 모두 끄기가 켜져 있어 모든 기본 제공 규칙이 꺼진 상태입니다.",
-          "disable_all_clear": "끄기"
+          "disable_all_clear": "끄기",
+          "min_lock": "조직 정책에 따라 이 규칙은 켜져 있는 동안 {{stop}} 이상으로 유지됩니다."
         },
         "section_group_danger": "위험 구역",
         "yolo_type_to_confirm": "켜려면 YOLO를 입력하세요",

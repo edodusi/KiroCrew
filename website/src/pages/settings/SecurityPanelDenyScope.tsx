@@ -7,7 +7,7 @@
  * no stop and keep their switch. Server: `security.deny_scope`.
  */
 import { useState } from 'react'
-import { SlidersHorizontal } from 'lucide-react'
+import { Lock, SlidersHorizontal } from 'lucide-react'
 import { Btn, Checkbox, Slider } from '../../components/ui'
 import Modal from '../../components/Modal'
 import {
@@ -45,11 +45,20 @@ export function ScopeChip({ stop }: { stop: DenyScopeStop }) {
   )
 }
 
+/** *stop* raised to *min* (the policy's lowest stop for a rule that is on); Off stays Off. */
+export function atLeast(stop: DenyScopeStop, min: DenyScopeStop | undefined): DenyScopeStop {
+  if (stop === 'off' || !min) return stop
+  return DENY_SCOPE_STOPS.indexOf(stop) < DENY_SCOPE_STOPS.indexOf(min) ? min : stop
+}
+
 /** The keys that move or pick a stop on the slider. */
 const stopKeys = /^(Arrow(Left|Right|Up|Down)|Home|End|Page(Up|Down))$/
 
-/** The five-stop slider with its stop names under the track. */
-export function ScopeSlider({ value: committed, onChange, onPick, label, disabled, markerDefault }: { value: DenyScopeStop; onChange: (next: DenyScopeStop) => void; onPick?: () => void; label: string; disabled?: boolean; markerDefault?: boolean }) {
+/** The five-stop slider with its stop names under the track. A stop between Off
+ *  and *minStop* (the policy's lowest stop) snaps up to *minStop*, and a lock line
+ *  says why. */
+export function ScopeSlider({ value: committed, onChange, onPick, label, disabled, markerDefault, minStop }: { value: DenyScopeStop; onChange: (next: DenyScopeStop) => void; onPick?: () => void; label: string; disabled?: boolean; markerDefault?: boolean; minStop?: DenyScopeStop }) {
+  const locked = minStop !== undefined && minStop !== 'off' && minStop !== 'normal'
   // Dragging moves the knob only; the stop is sent once, when the reader lets
   // go (pointer up, key up or blur), so a drag across stops writes once.
   const [draft, setDraft] = useState<DenyScopeStop | null>(null)
@@ -70,7 +79,7 @@ export function ScopeSlider({ value: committed, onChange, onPick, label, disable
     >
       <Slider
         value={DENY_SCOPE_STOPS.indexOf(value)}
-        onChange={i => setDraft(DENY_SCOPE_STOPS[i])}
+        onChange={i => setDraft(atLeast(DENY_SCOPE_STOPS[i], minStop))}
         min={0}
         max={DENY_SCOPE_STOPS.length - 1}
         step={1}
@@ -81,11 +90,17 @@ export function ScopeSlider({ value: committed, onChange, onPick, label, disable
       />
       <div className="mt-1 flex justify-between text-[11px]" aria-hidden="true">
         {DENY_SCOPE_STOPS.map(stop => (
-          <span key={stop} className={stop === 'yolo' ? 'text-danger' : stop === value ? 'text-text font-semibold' : 'text-muted'}>
+          <span key={stop} className={atLeast(stop, minStop) !== stop ? 'text-muted line-through' : stop === 'yolo' ? 'text-danger' : stop === value ? 'text-text font-semibold' : 'text-muted'}>
             {stopLabel(stop)}
           </span>
         ))}
       </div>
+      {minStop && locked && (
+        <p className="mt-1 flex items-center gap-1 text-[11px] text-muted" data-testid="deny-scope-min-lock">
+          <Lock size={11} aria-hidden="true" />
+          {i18nT('pages.settings.securityPanel.denyScope.min_lock', { stop: stopLabel(minStop) })}
+        </p>
+      )}
       {value === 'yolo' && (
         <p className="mt-1 text-[11px] text-danger">{i18nT('pages.settings.securityPanel.denyScope.yolo_true')}</p>
       )}
@@ -106,7 +121,8 @@ export function SetAllRules({ dc, busy, onApply }: { dc: DeniedCommandsData | un
   const movable = rules.filter(hasMovableStop)
   // The server moves only the rules that are on; a rule left off stays off. Off turns them all off.
   const targeted = target === 'off' ? movable : movable.filter(r => r.scope !== 'off')
-  const changed = targeted.filter(r => r.scope !== target).length
+  // The server raises each rule to the policy's lowest stop for it.
+  const changed = targeted.filter(r => r.scope !== atLeast(target, r.scope_min)).length
   const close = () => { setOpen(false); setAck(false); setPicked(false); setTarget(DEFAULT_DENY_STOP) }
   const apply = () => { onApply(target); close() }
   return (

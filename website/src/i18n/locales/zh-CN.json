@@ -18237,7 +18237,8 @@
           "set_all_count": "将变更的规则：{{changed}} / {{total}}。已关闭的规则保持关闭，锁定的规则保持不变：{{kept}}。",
           "slider_label": "{{name}} 的生效范围",
           "disable_all_on": "旧设置开启了“停用所有内置拒绝规则”，所以所有内置规则都保持关闭。",
-          "disable_all_clear": "关闭它"
+          "disable_all_clear": "关闭它",
+          "min_lock": "你的组织策略要求此规则开启时至少设在 {{stop}} 档。"
         },
         "section_group_danger": "危险区域",
         "yolo_type_to_confirm": "输入 YOLO 以开启",

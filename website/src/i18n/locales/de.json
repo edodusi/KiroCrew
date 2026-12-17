@@ -18698,7 +18698,8 @@
           "set_all_count": "Regeln, die sich ändern: {{changed}} von {{total}}. Ausgeschaltete Regeln bleiben aus, gesperrte Regeln bleiben, wie sie sind: {{kept}}.",
           "slider_label": "Wo {{name}} gilt",
           "disable_all_on": "„Alle integrierten Sperren deaktivieren“ ist aus einer älteren Einrichtung an, daher bleiben alle integrierten Regeln aus.",
-          "disable_all_clear": "Ausschalten"
+          "disable_all_clear": "Ausschalten",
+          "min_lock": "Die Richtlinie deiner Organisation hält diese Regel auf {{stop}} oder höher, solange sie aktiv ist."
         },
         "section_group_danger": "Gefahrenzone",
         "yolo_type_to_confirm": "Zum Einschalten YOLO eingeben",

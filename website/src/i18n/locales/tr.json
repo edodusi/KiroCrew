@@ -20652,7 +20652,8 @@
           "set_all_count": "Değişecek kurallar: {{total}} kuraldan {{changed}}. Kapalı kurallar kapalı kalır, kilitli kurallar olduğu gibi kalır: {{kept}}.",
           "slider_label": "{{name}} nerede geçerli",
           "disable_all_on": "Eski bir ayardan Tüm yerleşik engellemeleri devre dışı bırak açık, bu yüzden tüm yerleşik kurallar kapalı kalır.",
-          "disable_all_clear": "Kapat"
+          "disable_all_clear": "Kapat",
+          "min_lock": "Kuruluşunuzun ilkesi bu kuralı açıkken {{stop}} veya üstünde tutar."
         },
         "section_group_danger": "Tehlikeli bölge",
         "yolo_type_to_confirm": "Açmak için YOLO yazın",

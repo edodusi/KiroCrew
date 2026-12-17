@@ -18237,7 +18237,8 @@
           "set_all_count": "変更されるルール: {{total}} 件中 {{changed}} 件。オフのルールはオフのまま、ロック済みのルールはそのままです: {{kept}} 件。",
           "slider_label": "{{name}} の適用範囲",
           "disable_all_on": "以前の設定で「組み込み拒否をすべて無効化」がオンのため、組み込みルールはすべてオフのままです。",
-          "disable_all_clear": "オフにする"
+          "disable_all_clear": "オフにする",
+          "min_lock": "組織のポリシーにより、このルールはオンの間 {{stop}} 以上に保たれます。"
         },
         "section_group_danger": "危険ゾーン",
         "yolo_type_to_confirm": "オンにするには YOLO と入力してください",
