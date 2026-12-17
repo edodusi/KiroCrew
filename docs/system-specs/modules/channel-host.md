@@ -81,7 +81,9 @@ longer its parent.
   channel per Bot, opened with `session_create` and the Bot's own chat as the
   caller, so the Bot's memory and rules apply (`<data home>/channel-host/bot-messaging/routes.json`). The shim takes an event once it is in that session's queue
   (`routing.Delivery`, written off the event loop to `<data home>/channel-host/queues/<server>.json`); each session drains its
-  own queue with back-off, so a busy session holds back only its own channel. Each
+  own queue with back-off, so a busy session holds back only its own channel. A full
+  queue (`routing.QUEUE_MAX`) or a failed write takes nothing: the shim keeps its
+  cursor and offers the event again, and no taken event is dropped. Each
   delivery asks the same `channels` policy and posture leaf as any channel
   server's (`boot.admit`). A membership change reaches no session.
 - **What a channel session reads.** A channel session runs on the Bot's worker

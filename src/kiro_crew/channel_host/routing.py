@@ -10,7 +10,8 @@ The shim takes an event as soon as it is in the right session's queue
 (:class:`Delivery`), so a busy or refusing session holds only its own queue:
 the Bot's other channels keep flowing. Each queue is written to disk before the
 shim's cursor moves past its event, so a restart loses nothing; an event id
-already queued is dropped, so a re-poll doubles nothing.
+already queued is dropped, so a re-poll doubles nothing. A full queue, or a write
+that fails, takes nothing: the shim keeps its cursor and offers the event again.
 """
 
 from __future__ import annotations
@@ -36,8 +37,9 @@ RETRY_FIRST_SECS = 0.5
 RETRY_CAP_SECS = 30.0
 #: Event ids remembered per session to drop a re-poll's copy.
 SEEN_MAX = 2_000
-#: Events kept per session; past it the oldest go, so a session closed for good
-#: cannot grow its queue without end.
+#: Events queued per session; past it new events are refused (left for the shim to
+#: offer again), so a session closed for good cannot grow its queue without end
+#: and no taken event is dropped.
 QUEUE_MAX = 1_000
 BUSY_TEXT = "the session did not take the message (busy, closed or not open)"
 
@@ -100,6 +102,14 @@ class Routes:
             return key
 
 
+def _remove(queue: list[dict[str, Any]], item: dict[str, Any]) -> None:
+    """Take *item* itself (not an equal one) out of *queue*."""
+    for i, q in enumerate(queue):
+        if q is item:
+            del queue[i]
+            return
+
+
 class Delivery:
     """A durable queue and one delivering task per session."""
 
@@ -117,14 +127,23 @@ class Delivery:
         self.status: dict[str, dict[str, Any]] = {}
         self._running: dict[str, asyncio.Task[None]] = {}
         self._wake: dict[str, asyncio.Event] = {}
+        self._save_lock = asyncio.Lock()
 
-    def _save(self) -> None:
-        atomic_write(self.path, json.dumps(self.queues), restrict_to_owner=True)
+    async def _commit(self) -> None:
+        """Write every queue, one write at a time, off the event loop.
 
-    async def put(self, session_key: str, bot: str, event: dict[str, Any]) -> None:
-        """Queue *event* for *session_key*, on disk before this returns.
+        The text is taken under the lock, on the loop, so a later write always
+        carries the later state and no thread reads a dict the loop is changing.
+        """
+        async with self._save_lock:
+            text = json.dumps(self.queues)
+            await asyncio.to_thread(atomic_write, self.path, text, restrict_to_owner=True)
 
-        The file is written off the event loop: it holds every session's queue.
+    async def put(self, session_key: str, bot: str, event: dict[str, Any]) -> bool:
+        """Queue *event* for *session_key*: True once it is on disk.
+
+        False when the queue is full or the write fails; nothing is kept then, so
+        the shim keeps its cursor and offers the event again.
         """
         seen = self.seen.setdefault(session_key, [])
         queue = self.queues.setdefault(session_key, [])
@@ -132,14 +151,23 @@ class Delivery:
         if event_id and (
             event_id in seen or any(q["event"].get("eventId") == event_id for q in queue)
         ):
-            return
-        queue.append({"bot": bot, "event": event, "queued_at": time.time()})
-        del queue[:-QUEUE_MAX]
+            return True
+        if len(queue) >= QUEUE_MAX:
+            logger.warning("channel host: queue of %r is full; the event waits", session_key)
+            return False
+        item = {"bot": bot, "event": event, "queued_at": time.time()}
+        queue.append(item)
+        try:
+            await self._commit()
+        except Exception:  # noqa: BLE001 - refused, so the shim offers it again
+            logger.exception("channel host: queue write for %r failed", session_key)
+            _remove(queue, item)
+            return False
         if event_id:
             seen.append(event_id)
             del seen[:-SEEN_MAX]
-        await asyncio.to_thread(self._save)
         self._start(session_key)
+        return True
 
     def _start(self, session_key: str) -> None:
         self._wake.setdefault(session_key, asyncio.Event()).set()
@@ -165,8 +193,11 @@ class Delivery:
                 logger.exception("channel host: delivery to %r failed", session_key)
                 taken, error = False, type(exc).__name__
             if taken:
-                queue.pop(0)
-                await asyncio.to_thread(self._save)
+                _remove(queue, item)
+                try:
+                    await self._commit()
+                except Exception:  # noqa: BLE001 - the disk copy is redelivered after a restart
+                    logger.exception("channel host: queue write for %r failed", session_key)
                 now = time.time()
                 queued = float(item.get("queued_at") or now)
                 row.update(

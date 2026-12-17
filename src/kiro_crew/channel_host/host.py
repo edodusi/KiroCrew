@@ -520,8 +520,8 @@ class ChannelHost:
                     return False
                 if target is None:
                     return False  # no session could be opened yet: tried again
-                await self.deliveries[server.spec.name].put(target, bot, event)
-                return True
+                # False (a full queue, a failed write): left unacked, tried again.
+                return await self.deliveries[server.spec.name].put(target, bot, event)
             try:
                 taken = await self.deliver(server.spec.name, bot, session_key, event)
             except Exception:  # noqa: BLE001 - the event stays unacked and is tried again

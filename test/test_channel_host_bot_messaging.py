@@ -248,6 +248,67 @@ class TestRouting:
         assert len(delivery.queues["dashboard:a"]) == 1
         await delivery.stop()
 
+    @pytest.mark.asyncio
+    async def test_a_failed_queue_write_takes_nothing_and_the_retry_writes_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from kiro_crew.channel_host import routing
+
+        held = asyncio.Event()
+
+        async def deliver(bot: str, session: str, event: dict[str, Any]) -> bool:
+            await held.wait()
+            return True
+
+        real = routing.atomic_write
+        fail = {"left": 1}
+
+        def flaky(*a: Any, **k: Any) -> None:
+            if fail["left"]:
+                fail["left"] -= 1
+                raise OSError("disk full")
+            real(*a, **k)
+
+        monkeypatch.setattr(routing, "atomic_write", flaky)
+        delivery = Delivery(tmp_path / "q.json", deliver)
+        assert await delivery.put("dashboard:a", "momo", _event("a", 1)) is False
+        assert delivery.queues["dashboard:a"] == []
+        assert not delivery.seen.get("dashboard:a")
+        # The shim offers it again: this time it is written, not skipped as seen.
+        assert await delivery.put("dashboard:a", "momo", _event("a", 1)) is True
+        saved = json.loads((tmp_path / "q.json").read_text())
+        assert [q["event"]["eventId"] for q in saved["dashboard:a"]] == ["bot-messaging:default:1"]
+        await delivery.stop()
+
+    @pytest.mark.asyncio
+    async def test_a_full_queue_refuses_new_events_and_drops_none(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from kiro_crew.channel_host import routing
+
+        monkeypatch.setattr(routing, "QUEUE_MAX", 2)
+        got: list[str] = []
+        held = asyncio.Event()
+
+        async def deliver(bot: str, session: str, event: dict[str, Any]) -> bool:
+            await held.wait()
+            got.append(event["eventId"])
+            return True
+
+        delivery = Delivery(tmp_path / "q.json", deliver)
+        assert await delivery.put("dashboard:a", "momo", _event("a", 1)) is True
+        assert await delivery.put("dashboard:a", "momo", _event("a", 2)) is True
+        assert await delivery.put("dashboard:a", "momo", _event("a", 3)) is False
+        held.set()
+        for _ in range(100):
+            if len(got) == 2:
+                break
+            await asyncio.sleep(0.02)
+        # The first two arrive in order; the refused one is the shim's to offer again.
+        assert got == ["bot-messaging:default:1", "bot-messaging:default:2"]
+        assert await delivery.put("dashboard:a", "momo", _event("a", 3)) is True
+        await delivery.stop()
+
 
 class TestGrants:
     def _home(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
