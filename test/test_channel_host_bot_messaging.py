@@ -472,6 +472,38 @@ class TestNeverOpenedBot:
         assert delivery.status["dashboard:chat-7-1"]["last_error"] is None
         await delivery.stop()
 
+    @pytest.mark.asyncio
+    async def test_a_channel_session_is_kept_off_the_bot_s_default_trust(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A Bot that never chose a mode seeds its workers with trust, and
+        # deliver_to_session holds every message for a trusted session.
+        from kiro_crew.channel_host import deliver as deliver_mod
+        from kiro_crew.dashboard.chat_api import slot_approval
+
+        seat = SimpleNamespace(key="chat-7-1", _trust=True, _member_approval_seeded=True)
+        restored = SimpleNamespace(key="chat-8-1", _trust=False, _member_approval_seeded=False)
+        slots = {"dashboard:chat-7-1": seat, "dashboard:chat-8-1": restored}
+        applied: list[tuple[str, str]] = []
+
+        async def resolve(state: Any, key: str) -> Any:
+            return slots.get(key)
+
+        async def apply(state: Any, *, mode: str, slot: Any, **k: Any) -> None:
+            applied.append((slot.key, mode))
+            slot._trust = False
+
+        monkeypatch.setattr(deliver_mod, "_resolve_slot", resolve)
+        monkeypatch.setattr(slot_approval, "apply_approval_mode", apply)
+        state = SimpleNamespace()
+        await bot_messaging.settle_channel_seat(state, "dashboard:chat-7-1", fresh=True)
+        assert applied == [("chat-7-1", "normal")] and seat._trust is False
+        # Restored after a restart (no trust kept): the seed is marked done, so the
+        # first turn does not give it the Bot's trust; nothing else changes.
+        await bot_messaging.settle_channel_seat(state, "dashboard:chat-8-1")
+        assert restored._member_approval_seeded is True and len(applied) == 1
+        await bot_messaging.settle_channel_seat(None, "dashboard:chat-8-1")  # no dashboard yet
+
 
 class _FakeChat:
     """The running bot messaging, with the server's UI tools answered from memory."""

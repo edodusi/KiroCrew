@@ -86,6 +86,12 @@ longer its parent.
   cursor and offers the event again, and no taken event is dropped. Each
   delivery asks the same `channels` policy and posture leaf as any channel
   server's (`boot.admit`). A membership change reaches no session.
+- **A channel session's approval mode.** A new channel session is put on `normal`
+  (`bot_messaging.settle_channel_seat`), never the Bot's own mode: the crewmate
+  seed would give it `trust` for a Bot that never chose one, and
+  `deliver_to_session` holds every message for a trusted session. A channel
+  message runs as an untrusted turn anyway, so this takes nothing away. A Trust
+  the owner presses on the session later stands and holds its messages.
 - **What a channel session reads.** A channel session runs on the Bot's worker
   agent but with none of the worker's protocol: `bot_messaging_session.channel_session_spec`,
   called from `mate_worker.worker_session_spec`, drops the worker's principles,

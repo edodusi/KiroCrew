@@ -98,6 +98,7 @@ async def _run_bot_messaging(orch: Any, permitted: Callable[[str], bool], chat: 
         admitted = await admit(permitted, bot_messaging.SERVER, event)
         if admitted is not True:
             return admitted
+        await bot_messaging.settle_channel_seat(orch.dashboard_state, session_key)
         return await deliver_to_session(
             lambda: orch.dashboard_state, session_key, bot_messaging.event_text(server, event)
         )

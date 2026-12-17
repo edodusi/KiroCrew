@@ -315,7 +315,41 @@ async def open_channel_session(
             "bot messaging: could not open %s's session for %s: %s", crew_bot, channel, exc
         )
         return None
-    return f"dashboard:{out['target']}"
+    key = f"dashboard:{out['target']}"
+    await settle_channel_seat(state, key, fresh=True)
+    return key
+
+
+async def settle_channel_seat(state: Any, session_key: str, *, fresh: bool = False) -> None:
+    """Keep a channel session off its Bot's Trust, so channel messages start turns.
+
+    A channel session is a worker of its Bot, and the crewmate seed gives a worker
+    the Bot's mode: ``trust`` when the Bot never chose one. ``deliver_to_session``
+    holds every message for a trusted session, so the channel would never be
+    answered. A channel message always runs as an untrusted turn, so ``normal``
+    takes nothing from it. *fresh* (just created): the seed already ran, so the
+    session is put on ``normal``. Otherwise (a session restored after a restart,
+    which keeps no trust) the seed is only marked done; a Trust the owner pressed
+    on the session since stands and holds messages, as on any channel session.
+    """
+    from kiro_crew.channel_host.deliver import _resolve_slot
+
+    slot = await _resolve_slot(state, session_key) if state is not None else None
+    if slot is None:
+        return
+    if fresh:
+        from kiro_crew.dashboard.chat_api.slot_approval import apply_approval_mode
+
+        await apply_approval_mode(
+            state,
+            mode="normal",
+            slot=slot,
+            slot_key=slot.key,
+            request_app="",
+            cron_creator="",
+            audit_caller=lambda _label: "bot-messaging",
+        )
+    slot._member_approval_seeded = True
 
 
 async def open_bot_chat(state: Any, cfg: Any, crew_bot: str) -> str | None:
