@@ -168,6 +168,106 @@ chat app -> server queue (cursor, sender allow list) --events_poll--> events shi
   it (closed, no dashboard) leaves the cursor before that event, and the shim
   retries with back-off.
 
+## Auto events shim (prototype)
+
+Any server in a Bot's kit that offers SEP-3415 MCP events wakes the Bot, with no
+`channel_servers.servers` entry, when the Bot's harness cannot subscribe itself.
+Behind the `mcp_events` Feature Preview (default off, read at start; off,
+nothing below runs). `channel_host/auto_boot.py` runs one pass every 30 s:
+
+```
+Bot session -> harness has events? --no--> kit server has events? --yes--> listed subscription?
+                     | yes: nothing                 | no: nothing              | yes: SpecEventsShim
+```
+
+- **Bot sessions.** The open Bot threads (`members.is_member_session_key`) plus
+  `channel_servers.auto_event_sessions`. A mate-owned Bot's kit is its own file
+  (`mate_worker_kit._owned_file`), whose servers its conductor thread runs; any
+  other session's kit is the `mcpServers` of the spec its bindings name
+  (`resolve_session_agent_bindings(...).kiro_agent`, then `session_agent_spec_path`). The launch
+  ceilings apply before anything starts: under an MCP registry ceiling
+  (`agent._mcp_registry_mode`, unreadable read as governed) the shim launches no
+  kit server, and an entry `disabled` or muted in any MCP scope
+  (`mcp_server_muted_in_any_store`) is skipped.
+- **Harness** (`auto_detect.harness_mcp_events`, logged once per change as
+  `auto events: <session> harness: <why>`). Read off the session's live provider,
+  so it is the engine that runs, never the version Crew pins for its bundle. The
+  signal is the harness's `initialize` answer: `_kiro/events/unsubscribe` in
+  `agentCapabilities._meta.kiro.extensionMethods` (kiro-cli's relay forwards the
+  list; read by `kas_workflows.wire.extension_methods`, the parser Kiro Agent's
+  workflow verbs use, so a malformed list reads as no list in both) means it serves
+  MCP events; a method list without it means it does not.
+  Only an answer with no list falls back to the engine version: KAS from
+  `kas_engine_features.MCP_EVENTS_MIN_ENGINE_VERSION` (0.66.172, the first
+  `@kiro/agent` tag with MCP events). KAS 0.66.168 (bundled with kiro-cli 3.11.0),
+  an unknown version, the kiro-cli Rust harness and every other backend do not.
+  A session with no provider yet (a Bot after a gateway restart) is judged by the
+  backend provider allocation would pick (`members.select_provider_backend` with
+  the member backend, the configured default and the crewmate pin) and, for
+  KAS, the relay extract's version, so its wakes do not wait for a first turn. On
+  Crew's own KAS bundle route (`agent.kas_bundle`) the engine is known only once it
+  starts, so such a session waits for its first turn. A harness with
+  native events still needs each server to serve the real `events/*` methods;
+  one that offers only the `events_poll` tool gets no native wakes.
+- **Server** (`auto_detect.probe_server_events`, cached per entry, whole launch
+  included; a failed probe is retried after 5 min). The server is started once
+  and asked `server/discover` in the 2026-07-28 era (each request carries the
+  `_meta` envelope); a server that refuses it gets a fresh process and a 2025
+  `initialize`. It has events when `capabilities.extensions["io.modelcontextprotocol/events"]`
+  is an object; `events/list` gives its event names. Only stdio entries are probed.
+- **Decision** (`auto_detect.wants_shim`): preview on AND harness without events
+  AND server with events. A harness that has events gets no shim, so a wake is
+  never delivered twice.
+- **Subscriptions** come from `channel_servers.auto_event_subscriptions`
+  (`{<kit server name>: [{name, arguments}]}`); a name the server does not list is
+  skipped with a log line.
+- **Shim.** One per (session, server, subscription, launch entry), so a changed
+  entry replaces it. `shim.SpecEventsShim`, a subclass of the channel shim: it polls the
+  `events/poll` method itself with the subscription's `name` and `arguments`, a
+  `null` cursor the first time (start from now), the page cursor after, waiting the
+  server's `nextPollMs` (10 s to 300 s, the floor `rfc-mcp-events.md` sets) between
+  quiet polls. The cursor is stored
+  in `<data home>/channel-host/auto-events/<session>.<server>.<subscription>.json` (one file per subscription) only once
+  every event of a page was taken; an event taken before a held one is skipped by
+  `eventId` when the page comes again. Delivery is `deliver.deliver_to_session`
+  with `deliver.mcp_event_text`
+  (`[MCP event, untrusted] [<server> <event>] [event <id>] <data.text or JSON>`):
+  held while the session runs, is paused or closed, under YOLO or trusting all
+  tools, never steered in, and its turn takes neither grant.
+- **Process sharing.** The harness owns its stdio pipe to the server, so the shim
+  starts its own copy from the same entry (`mcp_stdio.McpStdioClient`): in the
+  sandbox, mode `standard`, under the session-host resource limits
+  (`sandbox_rlimit.create_subprocess_limited`), with the gateway's own secrets
+  masked (`app_backend_secret_mask_targets`, as the discovery probe masks them for a
+  third-party server) and never taken for kiro-cli by its name (`is_kiro_cli=False`),
+  its stderr log opened `O_NOFOLLOW` (a planted link is
+  refused; on Windows through `platform_compat.win_open_no_reparse`). An entry
+  that declares a `secret://` reference is refused (a failed probe), never
+  resolved: the entry is agent-writable input, and only a launch the gateway routes
+  and approves receives a vault credential. An entry that declares a key the
+  sandbox launcher scrubs (`is_credential_env_key`, such as `AWS_SECRET_ACCESS_KEY`)
+  is refused the same way, as the gateway's own sandboxed MCP backends never forward
+  one: the launcher would drop it, so the server could not authenticate. Otherwise the declared env is passed as
+  the harness passes it: home placeholders expanded (`expand_spec_args`, command and args too; the search path read under the
+  spelling the entry declares, `spec_path_key`), the server run in the session's
+  work dir as provider allocation picks it (the slot's workspace, `slot.project`, else
+  `config.loader._session_work_dir`; the probe cached per entry and dir), `KIROCREW_` keys dropped,
+  and set on the child after the wrap. The loader keys
+  `sanitize_spec_env` refuses (such as `PYTHONPATH`) are set inside the sandbox
+  through `env`. Any probe error is a cached failed probe, so one bad entry never
+  stops the pass for the others. A server that should poll its upstream once
+  shares state between copies itself: the GitHub server does when the entry sets
+  `CHANNEL_STATE_DIR` (one leader polls GitHub; the shim's copy follows and reads
+  its batches from the shared SQLite file).
+- **Restart.** The supervisor registers `stop_auto_events` among the pre-exec stops
+  (`pre_exec_stops`, name `auto-events`), so an in-place restart stops every server
+  copy before the exec instead of leaving it beside the new image's copies.
+
+Not built yet: url (remote) kit servers; subscriptions the Bot makes through a
+server's own subscribe tools; one connection for several subscriptions of one
+server; `truncated` is not shown to the Bot; a harness with events gets no
+`_meta.kiro.eventSubscriptions` from Crew, so it subscribes only when its model does.
+
 ## Tool approvals
 
 A channel server bot's tool prompts are answered in the dashboard, as any
@@ -207,11 +307,12 @@ decision through, rather than on a second relay.
 ## Lifecycle
 
 `channel_host/boot.py::start_channel_host` runs at the end of
-`_start_channel_transports` and does nothing unless the `channel_servers` Feature
-Preview is on (`dashboard.feature_previews.channel_servers`, read through
-`edition_locks.preview_on`, so it is always off in an LTS build). It is read at
+`_start_channel_transports` and does nothing unless the `slack_v2` Feature
+Preview is on (`dashboard.feature_previews.slack_v2`, read through
+`edition_locks.preview_gate`, so it is always off in an LTS build) together with
+`mcp_events`, the preview it requires (see Feature preview prerequisites below). It is read at
 start only: a switch takes effect after a gateway restart, and its row in Settings >
-Developer > Feature previews shows the restart pill. The gateway reports the value it started with as `channel_servers_at_start` on `/api/status` (`boot.preview_at_start`), and the row compares the saved switch with it, so a saved flip the gateway has not applied still asks for a restart after a browser reload. `/api/status` also reports `channel_servers_configured`: until `channel_servers.servers` has an entry, turning the switch on offers no restart (a restart would start nothing), and the row's first line, a link to Settings > Developer > Config, says to add each bot's Slack app there first. Each server's start is also asked of the `channels` governance
+Developer > Feature previews shows the restart pill. The gateway reports the value it started with (off when `mcp_events` was off) as `slack_v2_at_start` on `/api/status` (`boot.preview_at_start`), and the row compares the saved switch with it, so a saved flip the gateway has not applied still asks for a restart after a browser reload. `/api/status` also reports `slack_v2_configured`: until `channel_servers.servers` has an entry, turning the switch on offers no restart (a restart would start nothing), and the row's first line, a link to Settings > Developer > Config, says to add each bot's Slack app there first. Each server's start is also asked of the `channels` governance
 gate (`_channel_transport_permitted`) by its `channel_type` (the entry's name when
 unset), so a policy that denies a chat app's channel name denies every entry of
 that `channel_type`. Two bots on one chat app are two entries (for example
@@ -312,10 +413,41 @@ no server to answer it, and one removed since still delivers until the restart,
 so a Bot's tools and its inbound messages change together. Only harnesses that
 carry a Bot chat's extra servers (`bot_chat_app_tools.carries_app_tools`) mount it.
 
+## Feature preview prerequisites
+
+`mcp_events` is the base: it runs the auto events shim above and knows no chat
+app. Each native MCP integration (`slack_v2`; `bot_messaging` in #54437) declares
+it as a prerequisite in `config/sections_dashboard.py::FEATURE_PREVIEW_REQUIRES`,
+mirrored by `PREVIEW_REQUIRES` in `website/src/utils/previewFlags.ts` and pinned
+equal by `test/test_feature_previews_config.py`. Either dependent works alone with
+the base on.
+
+- **Nothing is turned on or off for the person.** The base is a plain switch they
+  turn on. A dependent whose prerequisite is off keeps its stored value but is off:
+  `edition_locks.preview_on` answers False for it (every reader, boot and
+  `/api/status` alike), and `preview_missing` names what it lacks.
+- **Renamed key.** `slack_v2` was `channel_servers`: a config that saved the old
+  name reads as `slack_v2` (`LEGACY_FEATURE_PREVIEW_ALIASES`, read by
+  `loader_builders._feature_previews`), so the person's switch survives the rename
+  and shows as saved on but off until `mcp_events` is on.
+- **Boot.** `edition_locks.preview_gate` is `preview_on` plus one INFO line when a
+  dependent is saved on but held off by a prerequisite
+  (`feature preview slack_v2 is on but needs mcp_events; not started`).
+- **Settings.** The dependent's switch is disabled while the base is off, with a
+  line under it, one catalog string with the link inside (`<go>…</go>`): "Needs MCP
+  events. Turn that on first.", or "Saved on, but off until MCP events is on." when
+  it is saved on, then "Go to MCP events". The link is
+  `<GoLink kind="setting" id="developer.mcp-events">`, so the guide's spotlight
+  takes the person to the base row. The base row says nothing about its
+  dependents; like Slack v2's row it shows the restart pill and a restart button
+  while its saved value differs from `mcp_events_at_start` on `/api/status`
+  (`auto_boot.preview_at_start`), since both are read only at gateway start.
+
 ## Settings
 
 The on/off switch is the Feature Preview above (default off); the section has no
-switch of its own. `channel_servers.servers` is `restart=True`. An entry is `{command, env, account, bots, channel_type}`; `command[0]`
+switch of its own. The config section keeps the name `channel_servers`: it
+predates the preview's rename to `slack_v2`, and live configs already carry it. `channel_servers.servers` is `restart=True`. An entry is `{command, env, account, bots, channel_type}`; `command[0]`
 must be an absolute path, names are plain (`[A-Za-z0-9._-]`, at most 64), and a
 bad entry is skipped with a warning that names the field, never a value.
 
@@ -332,7 +464,9 @@ bad entry is skipped with a warning that names the field, never a value.
 
 `test/test_channel_host.py` (settings, cursor rules, delivery, boot, connect, the
 upload gate command), `test/test_channel_host_runtime.py` (the CLI, the MCP
-client, the server process loop, boot wiring, delivery lookups) and
-`test/test_bot_channels.py` (the Bots page catalog, the grant and the routes);
-`test/channel_slack/` for the Slack server. The `scripts/channel_slack/e2e_*.py`
+client, the server process loop, boot wiring, delivery lookups),
+`test/test_bot_channels.py` (the Bots page catalog, the grant and the routes) and
+`test/test_channel_host_auto_events.py` (the auto events shim: both detections, the
+decision table, the spec shim's cursor, the supervisor); `test/channel_slack/` for
+the Slack server. The `scripts/channel_slack/e2e_*.py`
 runs start real processes and are not pytest tests.
