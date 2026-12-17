@@ -35,8 +35,8 @@ export interface Msg {
   text: string
   reacts: Record<string, string[]>
   system?: boolean
-  /** On a system row: what happened, and to whom. */
-  event?: { type: string; member: string }
+  /** On a system row: what happened, who did it, and to whom. The page words it. */
+  event?: { type: string; member: string; by?: string }
 }
 
 export type ListenMode = 'all' | 'mentions'
@@ -70,7 +70,8 @@ export interface BotMessagingApi {
   listConversations(): Promise<Conversation[]>
   listMessages(conversationId: string): Promise<Msg[]>
   postMessage(conversationId: string, text: string): Promise<Msg>
-  markRead(conversationId: string): Promise<void>
+  /** Read up to message *through*, the newest one the reader has on screen. */
+  markRead(conversationId: string, through: number): Promise<void>
   addReaction(conversationId: string, messageId: number, name: string): Promise<void>
   removeReaction(conversationId: string, messageId: number, name: string): Promise<void>
   /** Rejects with `name_taken` or `bad_name`. */

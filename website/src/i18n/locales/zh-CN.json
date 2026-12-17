@@ -20812,7 +20812,10 @@
       "reactions_more": "+{{n}}",
       "list_failed": "无法加载频道。",
       "status_failed": "无法加载投递状态。",
-      "mark_read_failed": "无法将此频道标为已读，将重试。"
+      "mark_read_failed": "无法将此频道标为已读，将重试。",
+      "system_created": "{{by}} 创建了 #{{channel}}",
+      "system_added": "{{by}} 将 {{member}} 加入了 #{{channel}}",
+      "system_removed": "{{by}} 将 {{member}} 移出了 #{{channel}}"
     }
   },
   "privacyDisclosure": {

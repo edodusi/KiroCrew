@@ -3862,7 +3862,10 @@
       "reactions_more": "+{{n}}",
       "list_failed": "Could not load the channels.",
       "status_failed": "Could not load the delivery status.",
-      "mark_read_failed": "Could not mark this channel read. It is tried again."
+      "mark_read_failed": "Could not mark this channel read. It is tried again.",
+      "system_created": "{{by}} created #{{channel}}",
+      "system_added": "{{by}} added {{member}} to #{{channel}}",
+      "system_removed": "{{by}} removed {{member}} from #{{channel}}"
     },
     "agentsPage": {
       "failed": "Failed"

@@ -21,7 +21,6 @@ const USERS: BotMessagingUsers = {
   },
 }
 const isBot = (id: string) => USERS.users[id]?.kind === 'bot'
-const nameOf = (id: string) => USERS.users[id]?.name ?? id
 
 /** Fixed clock for the seed rows so every capture renders the same times. */
 const DAY = Date.UTC(2026, 11, 16, 0, 0)
@@ -47,7 +46,7 @@ export function createMockBotMessagingApi(): BotMessagingApi {
       msg('radar', at(10, 3), 'Got it. I will build the bot_messaging server from fake_slack.py first.'),
       msg('joe', at(10, 5), '@fixer can you check what @radar pushes?', { eyes: ['fixer'] }),
       msg('fixer', at(10, 5), 'Yes. Ping me when the first PR is up.'),
-      msg('system', at(10, 6), 'Joe added fixer to #launch', {}, { system: true }),
+      msg('system', at(10, 6), '', {}, { system: true, event: { type: 'member.added', member: 'fixer', by: 'joe' } }),
       msg('radar', at(10, 7), 'I need to delete the old test fixtures folder to continue.'),
     ] }),
     conv({ id: 'review', kind: 'channel', name: 'review', topic: 'PR reviews', members: ['zezhen', 'radar', 'fixer'], unread: 2, msgs: [
@@ -107,10 +106,11 @@ export function createMockBotMessagingApi(): BotMessagingApi {
       return done(m)
     },
 
-    async markRead(id) {
+    async markRead(id, through) {
       const c = find(id)
       if (c.unread === 0) return
-      c.unread = 0
+      // Only what was on screen: a message past *through* stays unread.
+      c.unread = c.msgs.filter(m => !m.system && m.id > through).length
       await done(undefined)
     },
 
@@ -133,7 +133,7 @@ export function createMockBotMessagingApi(): BotMessagingApi {
       if (store.some(s => s.id === id)) throw new Error('name_taken')
       const all = [...new Set([ME, ...members])]
       const c = conv({ id, kind: 'channel', name: id, private: isPrivate, members: all, unread: 0, msgs: [
-        msg('system', Date.now(), `${nameOf(ME)} created #${id} with ${all.map(nameOf).join(', ')}`, {}, { system: true }),
+        msg('system', Date.now(), '', {}, { system: true, event: { type: 'channel.created', member: '', by: ME } }),
       ] })
       // Channels lead the list, DMs follow.
       store.splice(store.filter(s => s.kind === 'channel').length, 0, c)
@@ -145,7 +145,7 @@ export function createMockBotMessagingApi(): BotMessagingApi {
       if (c.members.includes(who)) return
       c.members.push(who)
       if (isBot(who)) c.listen[who] = 'all'
-      c.msgs.push(msg('system', Date.now(), `${nameOf(ME)} added ${nameOf(who)} to #${c.name}`, {}, { system: true }))
+      c.msgs.push(msg('system', Date.now(), '', {}, { system: true, event: { type: 'member.added', member: who, by: ME } }))
       await done(undefined)
     },
 
@@ -154,7 +154,7 @@ export function createMockBotMessagingApi(): BotMessagingApi {
       if (!c.members.includes(who)) return
       c.members = c.members.filter(m => m !== who)
       delete c.listen[who]
-      c.msgs.push(msg('system', Date.now(), `${nameOf(ME)} removed ${nameOf(who)} from #${c.name}`, {}, { system: true }))
+      c.msgs.push(msg('system', Date.now(), '', {}, { system: true, event: { type: 'member.removed', member: who, by: ME } }))
       await done(undefined)
     },
 

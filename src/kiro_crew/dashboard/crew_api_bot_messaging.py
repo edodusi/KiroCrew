@@ -146,15 +146,12 @@ def conversation(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-_SYSTEM_TEXT = {
-    "channel.created": "{by} created #{channel}",
-    "member.added": "{by} added {member} to #{channel}",
-    "member.removed": "{by} removed {member} from #{channel}",
-}
+def message(row: dict[str, Any]) -> dict[str, Any]:
+    """A server timeline row as the page's ``Msg``.
 
-
-def message(row: dict[str, Any], channel: str, names: dict[str, str]) -> dict[str, Any]:
-    """A server timeline row as the page's ``Msg``."""
+    A system row carries what happened as data (``event``: its type, who did it,
+    to whom), with no text: the page words it in the reader's language.
+    """
     out: dict[str, Any] = {
         "id": _int_id(str(row["message_id"])),
         "by": row["user"],
@@ -163,15 +160,13 @@ def message(row: dict[str, Any], channel: str, names: dict[str, str]) -> dict[st
         "reacts": {r["name"]: list(r["users"]) for r in row.get("reactions") or []},
     }
     if row.get("system"):
-        by = names.get(_owner(), row["user"]) if row["user"] == "crew-api" else row["user"]
-        member = row.get("member", "")
+        # The Crew API's own writes are the owner's.
+        by = _owner() if row["user"] == "crew-api" else row["user"]
         out.update(
             by="system",
             system=True,
-            text=_SYSTEM_TEXT.get(row.get("event", ""), "").format(
-                by=by, member=names.get(member, member), channel=channel
-            ),
-            event={"type": row.get("event", ""), "member": member},
+            text="",
+            event={"type": row.get("event", ""), "member": row.get("member", ""), "by": by},
         )
     return out
 
@@ -202,16 +197,10 @@ async def _conversations(request: web.Request) -> web.Response:
     return web.json_response([conversation(r) for r in rows])
 
 
-async def _names() -> dict[str, str]:
-    _me, users = await asyncio.to_thread(_users_now)
-    return {k: v["name"] for k, v in users.items()}
-
-
 async def _messages(request: web.Request) -> web.Response:
     channel = request.match_info["conversation_id"]
     rows = (await _call("list_messages", {"conversation": channel, "limit": 200}))["messages"]
-    names = await _names()
-    return web.json_response([message(r, channel, names) for r in rows])
+    return web.json_response([message(r) for r in rows])
 
 
 async def _post_message(request: web.Request) -> web.Response:
@@ -226,13 +215,20 @@ async def _post_message(request: web.Request) -> web.Response:
     row = next((r for r in rows if r["message_id"] == posted["message_id"]), None)
     if row is None:
         raise _Refused(503, "instance_unavailable", "the message was posted but not read back")
-    return web.json_response(message(row, channel, await _names()), status=201)
+    return web.json_response(message(row), status=201)
 
 
 async def _read(request: web.Request) -> web.Response:
-    await _call(
-        "mark_read", {"person": _owner(), "conversation": request.match_info["conversation_id"]}
-    )
+    raw = request.query.get("through", "")
+    if raw and (not raw.isdigit() or len(raw) > 18 or int(raw) < 1):
+        raise _Refused(400, "invalid_request", "through must be a message id")
+    args: dict[str, Any] = {
+        "person": _owner(),
+        "conversation": request.match_info["conversation_id"],
+    }
+    if raw:
+        args["through"] = int(raw)
+    await _call("mark_read", args)
     return web.Response(status=204)
 
 

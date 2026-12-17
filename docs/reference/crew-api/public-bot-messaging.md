@@ -203,6 +203,12 @@ Path parameters:
 |---|---|---|---|
 | `conversation_id` | string | yes | conversation id |
 
+Query parameters:
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `through` | integer (at least 1) | no | The newest message id the reader has on screen; read up to it. Unset, up to the latest. |
+
 Request headers:
 
 | Name | Type | Required | Description |

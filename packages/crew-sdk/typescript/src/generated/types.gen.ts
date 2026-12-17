@@ -3430,7 +3430,12 @@ export type UpdateBotMessagingReadData = {
          */
         conversation_id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * The newest message id the reader has on screen; read up to it. Unset, up to the latest.
+         */
+        through?: number;
+    };
     url: '/v1/crew/bot-messaging/conversations/{conversation_id}/read';
 };
 

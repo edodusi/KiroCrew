@@ -846,6 +846,28 @@ class TestRoutes:
         assert (r.status, (await r.json())["error"]["code"]) == (400, "invalid_request")
 
     @pytest.mark.asyncio
+    async def test_a_read_mark_goes_up_to_the_message_on_screen(self, client: Any) -> None:
+        path = "/v1/crew/bot-messaging/conversations/launch/read"
+        assert (await client.post(f"{path}?through=7")).status == 204
+        assert (await client.post(path)).status == 204
+        for bad in ("0", "x", "-1", "1" * 19):
+            r = await client.post(f"{path}?through={bad}")
+            assert (r.status, (await r.json())["error"]["code"]) == (400, "invalid_request")
+        marks = [a for t, a in client.chat.calls if t == "mark_read"]
+        assert marks == [
+            {"person": "owner", "conversation": "launch", "through": 7},
+            {"person": "owner", "conversation": "launch"},
+        ]
+
+    def test_a_system_row_carries_the_event_and_no_english_sentence(self) -> None:
+        from kiro_crew.dashboard.crew_api_bot_messaging import message
+
+        row = {"message_id": "3", "user": "crew-api", "ts": 1.0, "system": True}
+        out = message({**row, "event": "member.added", "member": "momo"})
+        assert out["text"] == "" and out["system"] is True
+        assert out["event"] == {"type": "member.added", "member": "momo", "by": "owner"}
+
+    @pytest.mark.asyncio
     async def test_a_listen_mode_that_is_not_a_string_is_a_400(self, client: Any) -> None:
         for mode in ([], {}, 3, "loud"):
             r = await client.put(

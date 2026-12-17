@@ -173,7 +173,16 @@ describe('Bot messaging channel pane', () => {
     vi.spyOn(botMessagingApi, 'listMessages').mockResolvedValue([msg({})])
     renderPane()
     expect(await screen.findByTestId('bot-messaging-mark-read-error')).toBeInTheDocument()
-    expect(mark).toHaveBeenCalledWith('team')
+    // Up to the newest message on screen, not whatever arrived since.
+    expect(mark).toHaveBeenCalledWith('team', 7)
+  })
+
+  it('a membership line is worded on the page from what happened', async () => {
+    vi.spyOn(botMessagingApi, 'listMessages').mockResolvedValue([
+      { id: 3, by: 'system', ts: 1, text: '', reacts: {}, system: true, event: { type: 'member.added', member: 'momo', by: 'owner' } },
+    ])
+    renderPane()
+    expect(await screen.findByTestId('bot-messaging-system')).toHaveTextContent('Owner added Momo Helper to #team')
   })
 })
 

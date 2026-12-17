@@ -122,12 +122,20 @@ def register(mcp: MCPServer[Any], w: Writer) -> None:
         )
         return {"ok": True}
 
-    @mcp.tool(meta=ui, description="Crew API only: a person has read a channel up to now.")
-    async def mark_read(ctx: Context, person: str, conversation: str) -> dict[str, Any]:
+    @mcp.tool(
+        meta=ui,
+        description="Crew API only: a person has read a channel up to message through "
+        "(the latest when 0 or past it).",
+    )
+    async def mark_read(
+        ctx: Context, person: str, conversation: str, through: int = 0
+    ) -> dict[str, Any]:
         w.caller(ctx, AUDIENCE_UI)
         if store.member_kind(conversation, person) != "person":
             raise ToolError(f"{person} is not a member of {conversation}")
-        store.ack(store.read_key(person, conversation), store.last_message(conversation))
+        last = store.last_message(conversation)
+        # Up to what the reader saw: a message newer than that stays unread.
+        store.ack(store.read_key(person, conversation), min(through, last) if through > 0 else last)
         return {"ok": True}
 
     @mcp.tool(

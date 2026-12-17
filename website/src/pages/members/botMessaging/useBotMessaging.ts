@@ -103,7 +103,7 @@ export function useBotMessagingActions() {
   }
   return {
     post: (id: string, text: string) => after(botMessagingApi.postMessage(id, text)),
-    markRead: (id: string) => after(botMessagingApi.markRead(id)),
+    markRead: (id: string, through: number) => after(botMessagingApi.markRead(id, through)),
     toggleReaction: (id: string, messageId: number, name: string, mine: boolean) =>
       after(mine ? botMessagingApi.removeReaction(id, messageId, name) : botMessagingApi.addReaction(id, messageId, name)),
     createChannel: (channel: NewChannel) => after(botMessagingApi.createChannel(channel)),

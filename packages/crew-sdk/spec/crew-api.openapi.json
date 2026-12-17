@@ -8739,6 +8739,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The newest message id the reader has on screen; read up to it. Unset, up to the latest.",
+            "in": "query",
+            "name": "through",
+            "required": false,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
           }
         ],
         "responses": {

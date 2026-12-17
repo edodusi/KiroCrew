@@ -21324,7 +21324,10 @@
       "reactions_more": "+{{n}}",
       "list_failed": "Die Kanäle konnten nicht geladen werden.",
       "status_failed": "Der Zustellstatus konnte nicht geladen werden.",
-      "mark_read_failed": "Der Kanal konnte nicht als gelesen markiert werden. Es wird erneut versucht."
+      "mark_read_failed": "Der Kanal konnte nicht als gelesen markiert werden. Es wird erneut versucht.",
+      "system_created": "{{by}} hat #{{channel}} erstellt",
+      "system_added": "{{by}} hat {{member}} zu #{{channel}} hinzugefügt",
+      "system_removed": "{{by}} hat {{member}} aus #{{channel}} entfernt"
     }
   },
   "privacyDisclosure": {

@@ -104,6 +104,18 @@ function MessageText({ text }: { text: string }) {
   )
 }
 
+/** A system row in the reader's language, from what happened; its own text when
+ *  the event is one this page does not know. */
+function systemLine(m: Msg, channel: string, name: (id: string) => string, t: (key: string, vars?: Record<string, unknown>) => string): string {
+  const vars = { by: name(m.event?.by ?? ''), member: name(m.event?.member ?? ''), channel }
+  switch (m.event?.type) {
+    case 'channel.created': return t('pages.botMessaging.system_created', vars)
+    case 'member.added': return t('pages.botMessaging.system_added', vars)
+    case 'member.removed': return t('pages.botMessaging.system_removed', vars)
+    default: return m.text
+  }
+}
+
 /** A row holds at most two buttons (website AUTOSDE `max-two-buttons-per-row`): past
  *  two, the first stays and the rest go behind one "more" menu. */
 function splitForRow<T>(items: T[]): [T[], T[]] {
@@ -138,7 +150,7 @@ function MessageRow({ m, channelId, run }: { m: Msg; channelId: string; run: (p:
   const { t } = useTranslation()
   const { me, name, isBot } = useBotMessagingUsers()
   const actions = useBotMessagingActions()
-  if (m.system) return <div className="py-1.5 text-center text-[12px] text-muted" data-testid="bot-messaging-system">{m.text}</div>
+  if (m.system) return <div className="py-1.5 text-center text-[12px] text-muted" data-testid="bot-messaging-system">{systemLine(m, channelId, name, t)}</div>
   const reacts = Object.entries(m.reacts).filter(([, users]) => users.length > 0)
   const toggle = (emoji: string) => run(actions.toggleReaction(channelId, m.id, emoji, !!m.reacts[emoji]?.includes(me)))
   const [shownReacts, moreReacts] = splitForRow(reacts)
@@ -434,13 +446,15 @@ export function Conversation({ channelId, bot, onToggleInfo, infoOpen, headerLea
   const { markRead } = useBotMessagingActions()
   const [markFailed, setMarkFailed] = useState(false)
   const unread = c?.unread ?? 0
-  // What arrives while the channel is on screen is read, once its history shows.
-  // A failed mark is tried again with the next read of the history.
+  // What arrives while the channel is on screen is read, once its history shows,
+  // and only up to the newest message shown. A failed mark is tried again with the
+  // next read of the history.
+  const shownThrough = Math.max(0, ...(history.data ?? []).filter(m => !m.system).map(m => m.id))
   useEffect(() => {
-    if (unread > 0 && history.isSuccess) {
-      markRead(channelId).then(() => setMarkFailed(false), () => setMarkFailed(true))
+    if (unread > 0 && history.isSuccess && shownThrough > 0) {
+      markRead(channelId, shownThrough).then(() => setMarkFailed(false), () => setMarkFailed(true))
     }
-  }, [channelId, unread, history.isSuccess, history.dataUpdatedAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [channelId, unread, history.isSuccess, history.dataUpdatedAt, shownThrough]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!c) return null
   return (
     <ConversationBody

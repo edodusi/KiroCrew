@@ -859,13 +859,14 @@ async def update_bot_messaging_read(
     *,
     crew_api_version: str | None = None,
     x_request_id: str | None = None,
+    through: int | None = None,
 ) -> httpx.Response:
     """Mark a channel read for the owner"""
     result: httpx.Response = await t.call(
         "POST",
         "/v1/crew/bot-messaging/conversations/{conversation_id}/read",
         path_params={"conversation_id": conversation_id},
-        query={},
+        query={"through": through},
         headers={"Crew-API-Version": crew_api_version, "X-Request-Id": x_request_id},
         body=None,
         body_kind=None,

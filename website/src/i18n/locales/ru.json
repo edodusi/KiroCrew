@@ -22348,7 +22348,10 @@
       "reactions_more": "+{{n}}",
       "list_failed": "Не удалось загрузить каналы.",
       "status_failed": "Не удалось загрузить статус доставки.",
-      "mark_read_failed": "Не удалось отметить канал прочитанным. Будет новая попытка."
+      "mark_read_failed": "Не удалось отметить канал прочитанным. Будет новая попытка.",
+      "system_created": "{{by}} создаёт #{{channel}}",
+      "system_added": "{{by}} добавляет {{member}} в #{{channel}}",
+      "system_removed": "{{by}} удаляет {{member}} из #{{channel}}"
     }
   },
   "privacyDisclosure": {

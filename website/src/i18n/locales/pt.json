@@ -21836,7 +21836,10 @@
       "reactions_more": "+{{n}}",
       "list_failed": "Não foi possível carregar os canais.",
       "status_failed": "Não foi possível carregar o status de entrega.",
-      "mark_read_failed": "Não foi possível marcar o canal como lido. Tentando de novo."
+      "mark_read_failed": "Não foi possível marcar o canal como lido. Tentando de novo.",
+      "system_created": "{{by}} criou #{{channel}}",
+      "system_added": "{{by}} adicionou {{member}} a #{{channel}}",
+      "system_removed": "{{by}} removeu {{member}} de #{{channel}}"
     }
   },
   "privacyDisclosure": {

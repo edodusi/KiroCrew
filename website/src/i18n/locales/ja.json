@@ -20812,7 +20812,10 @@
       "reactions_more": "+{{n}}",
       "list_failed": "チャンネルを読み込めませんでした。",
       "status_failed": "配信状況を読み込めませんでした。",
-      "mark_read_failed": "このチャンネルを既読にできませんでした。もう一度試します。"
+      "mark_read_failed": "このチャンネルを既読にできませんでした。もう一度試します。",
+      "system_created": "{{by}} が #{{channel}} を作成しました",
+      "system_added": "{{by}} が {{member}} を #{{channel}} に追加しました",
+      "system_removed": "{{by}} が {{member}} を #{{channel}} から外しました"
     }
   },
   "privacyDisclosure": {

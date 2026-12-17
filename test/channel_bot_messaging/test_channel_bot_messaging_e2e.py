@@ -436,6 +436,11 @@ def test_the_ui_tools_list_channels_unread_listen_modes_and_a_timeline(
         return dict(r)
 
     assert row()["unread"] == 1 and row()["listen"] == {"momo": "all", "rusty": "mentions"}
+    # Read up to the first message only: the newer one stays unread.
+    first = ui.invoke("list_messages", conversation=C)["messages"]
+    seen = [r for r in first if not r["system"]][0]["message_id"]
+    ui.invoke("mark_read", person="zezhen", conversation=C, through=int(seen))
+    assert row()["unread"] >= 1
     ui.invoke("mark_read", person="zezhen", conversation=C)
     assert row()["unread"] == 0
 

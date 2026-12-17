@@ -4949,6 +4949,13 @@ paths:
         description: conversation id
         schema:
           type: string
+      - name: through
+        in: query
+        required: false
+        description: The newest message id the reader has on screen; read up to it. Unset, up to the latest.
+        schema:
+          type: integer
+          minimum: 1
       responses:
         '204':
           description: Marked
