@@ -3,7 +3,8 @@
 Each route but ``/v1/crew/grant`` is served through
 :func:`kiro_crew.dashboard.crew_api_owner.owner_route`.
 The Bot roster wraps the handler of an existing ``/api/*`` route, whose twin stays
-registered for the clients that still call it. The grant-request and grant routes have
+registered for the clients that still call it. So does an artifact's version list, for
+the machine owner alone (``crew_api_owner_artifacts``). The grant-request and grant routes have
 no twin: they are the owner's side of local authorization (``crew_api_grant_requests``). Nor
 have the approval routes: they name a tool approval by an ``apr_`` id the dashboard's
 own routes do not have (``crew_api_approvals``).
@@ -49,6 +50,9 @@ user's knowledge library for the machine owner and for an app credential that ho
 ``knowledge.read`` and ``knowledge:read`` (``crew_api_knowledge``). ``/v1/crew/notifications``
 puts a note in the user's bell for the machine owner and for an app credential that holds
 ``notifications.send`` and ``notifications:send`` (``crew_api_notifications``).
+``/v1/files`` keeps a file for its uploader's own turns, the machine owner's or an app
+credential's that holds ``responses:write``, and ``/v1/files/{file_id}`` deletes it
+(``crew_api_files``).
 """
 
 from __future__ import annotations
@@ -59,9 +63,11 @@ from kiro_crew.dashboard import (
     crew_api_approvals,
     crew_api_conversations,
     crew_api_entry_grants,
+    crew_api_files,
     crew_api_grant_changes,
     crew_api_grant_requests,
     crew_api_idempotency,
+    crew_api_owner_artifacts,
     handlers,
 )
 from kiro_crew.dashboard.crew_api_artifact_changes import (
@@ -81,9 +87,12 @@ from kiro_crew.dashboard.crew_api_artifacts import (
 from kiro_crew.dashboard.crew_api_bot_goals import api_bot_goals, api_bot_reports
 from kiro_crew.dashboard.crew_api_bot_wake import api_bot_wake, lose_running_wakes
 from kiro_crew.dashboard.crew_api_bots import api_bots
+from kiro_crew.dashboard.crew_api_chat_events import open_chat_event_streams
 from kiro_crew.dashboard.crew_api_chat_items import api_chat_items
 from kiro_crew.dashboard.crew_api_chat_names import ITEMS_PATH as CHAT_ITEMS_PATH
 from kiro_crew.dashboard.crew_api_chat_names import PATH as CHATS_PATH
+from kiro_crew.dashboard.crew_api_chat_stream_route import PATH as CHAT_STREAM_PATH
+from kiro_crew.dashboard.crew_api_chat_stream_route import api_chat_stream
 from kiro_crew.dashboard.crew_api_chat_turn_events import open_chat_turn_streams
 from kiro_crew.dashboard.crew_api_chats import api_chats
 from kiro_crew.dashboard.crew_api_conversation_lists import (
@@ -160,6 +169,12 @@ def register(app: web.Application) -> None:
         "/v1/crew/owner/approvals/{approval_id}/decision",
         owner_route(crew_api_approvals.decide_approval, "crew_api.approvals.decide"),
     )
+    # Twin of GET /api/artifacts/{slug}/versions, for the machine owner alone
+    # (crew_api_owner_artifacts).
+    app.router.add_get(
+        "/v1/crew/owner/artifacts/{artifact_id}/versions",
+        crew_api_owner_artifacts.api_owner_artifact_versions,
+    )
     app.router.add_get("/v1/models", api_models)
     # One store for the Idempotency-Key of every Public POST that reads it.
     app[crew_api_idempotency.STORE_KEY] = crew_api_idempotency.IdempotencyStore()
@@ -189,6 +204,8 @@ def register(app: web.Application) -> None:
     # The conversation store holds the streams; a request waiting on one ends at shutdown.
     app.router.add_get("/v1/crew/events", api_events)
     app.on_startup.append(open_chat_turn_streams)
+    # A chat's own streams, kept from the gateway before, are found once it starts.
+    app.on_startup.append(open_chat_event_streams)
     # Before the instance streams close: a running wake's stream is marked lost first.
     app.on_shutdown.append(lose_running_wakes)
     app.on_shutdown.append(close_event_waits)
@@ -206,6 +223,7 @@ def register(app: web.Application) -> None:
     app.router.add_post("/v1/crew/bots/{bot_id}/wake", api_bot_wake)
     app.router.add_get(CHATS_PATH, api_chats)
     app.router.add_get(CHAT_ITEMS_PATH, api_chat_items)
+    app.router.add_get(CHAT_STREAM_PATH, api_chat_stream)
     app.router.add_get("/v1/crew/artifacts", api_artifact_list)
     app.router.add_post("/v1/crew/artifacts", api_artifact_create)
     app.router.add_get("/v1/crew/artifacts/{artifact_id}", api_artifact_read)
@@ -218,3 +236,5 @@ def register(app: web.Application) -> None:
     app.router.add_post(GITHUB_COMMAND_ROUTE, api_github_command)
     app.router.add_post("/v1/crew/knowledge/search", api_knowledge_search)
     app.router.add_post("/v1/crew/notifications", api_notification_send)
+    # POST /v1/files and DELETE /v1/files/{file_id}, their store and its hourly sweep.
+    crew_api_files.register(app)

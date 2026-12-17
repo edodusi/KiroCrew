@@ -506,6 +506,10 @@ export interface ChatSlot extends TurnIdentityFields {
    * button. Always false while `running`. Lets the sidebar stop rendering a
    * goal-loop session as actively working when it is actually stalled. */
   interrupted?: boolean
+  /** The server's Continue guard on its own rows (`_has_conversation`): the
+   * transcript holds a turn to continue from, older rows than the window
+   * included. Absent from an older gateway. */
+  has_conversation?: boolean
   /** The interrupted turn ended on a sign-in error with nothing after it
    * (`newest_error_is_sign_in`), so the sidebar row names the sign-in first. */
   interrupted_by_sign_in?: boolean
@@ -514,9 +518,14 @@ export interface ChatSlot extends TurnIdentityFields {
    * accepts the turn). Only ever true while `running`; absent from an older
    * gateway. */
   wake_starting?: boolean
-  /** Epoch seconds (backend clock) the running run started: the chat's live clock
-   * counts up from it. Null while no turn is in flight; absent from an older gateway. */
+  /** Epoch seconds (backend clock) the running run started. Null while no turn is
+   * in flight; absent from an older gateway. The chat's live clock reads it only on
+   * a row that has no `turn_started_ts`, an older gateway's. */
   run_started_ts?: number | null
+  /** Epoch seconds (backend clock) the running turn started: the chat's live clock
+   * counts up from it, so a loop's wake turn counts from its own start, not its
+   * run's. Null while no turn task runs in the slot; absent from an older gateway. */
+  turn_started_ts?: number | null
   /** Shared Crew: the turn is accepted but still waits in fair admission, so it
    *  has not started. Only ever true while `running`; absent from an older gateway. */
   admission_queued?: boolean
