@@ -319,6 +319,34 @@ class TestRouting:
         await delivery.stop()
 
     @pytest.mark.asyncio
+    async def test_an_event_joins_its_queue_only_once_its_write_succeeded(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The drain reads the in-memory queue: an event there before its write
+        # finished could be delivered and then offered again by the shim.
+        from kiro_crew.channel_host import routing
+
+        held = asyncio.Event()
+
+        async def deliver(bot: str, session: str, event: dict[str, Any]) -> bool:
+            await held.wait()
+            return True
+
+        delivery = Delivery(tmp_path / "q.json", deliver)
+        seen_while_writing: list[list[str]] = []
+
+        def failing(*a: Any, **k: Any) -> None:
+            seen_while_writing.append(
+                [q["event"]["eventId"] for q in delivery.queues.get("dashboard:a", [])]
+            )
+            raise OSError("disk full")
+
+        monkeypatch.setattr(routing, "atomic_write", failing)
+        assert await delivery.put("dashboard:a", "momo", _event("a", 1)) is False
+        assert seen_while_writing == [[]] and delivery.queues["dashboard:a"] == []
+        await delivery.stop()
+
+    @pytest.mark.asyncio
     async def test_a_full_queue_refuses_new_events_and_drops_none(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

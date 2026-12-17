@@ -161,16 +161,26 @@ class Delivery:
         self._running: dict[str, asyncio.Task[None]] = {}
         self._wake: dict[str, asyncio.Event] = {}
         self._save_lock = asyncio.Lock()
+        #: Event ids whose queue write is under way.
+        self._writing: set[str] = set()
 
-    async def _commit(self) -> None:
+    async def _commit(self, add: tuple[str, dict[str, Any]] | None = None) -> None:
         """Write every queue, one write at a time, off the event loop.
 
         The text is taken under the lock, on the loop, so a later write always
         carries the later state and no thread reads a dict the loop is changing.
+        *add* (session key, item) is written with the queues and joins its queue
+        only once the write succeeded, so the drain never takes an event that is
+        not on disk.
         """
         async with self._save_lock:
-            text = json.dumps(self.queues)
+            queues = self.queues
+            if add is not None:
+                queues = {**queues, add[0]: [*queues.get(add[0], []), add[1]]}
+            text = json.dumps(queues)
             await asyncio.to_thread(atomic_write, self.path, text, restrict_to_owner=True)
+            if add is not None:
+                self.queues.setdefault(add[0], []).append(add[1])
 
     async def put(self, session_key: str, bot: str, event: dict[str, Any]) -> bool:
         """Queue *event* for *session_key*: True once it is on disk.
@@ -185,17 +195,20 @@ class Delivery:
             event_id in seen or any(q["event"].get("eventId") == event_id for q in queue)
         ):
             return True
+        if event_id and event_id in self._writing:
+            return False  # its first write has not finished: offered again
         if len(queue) >= QUEUE_MAX:
             logger.warning("channel host: queue of %r is full; the event waits", session_key)
             return False
         item = {"bot": bot, "event": event, "queued_at": time.time()}
-        queue.append(item)
+        self._writing.add(event_id)
         try:
-            await self._commit()
+            await self._commit((session_key, item))
         except Exception:  # noqa: BLE001 - refused, so the shim offers it again
             logger.exception("channel host: queue write for %r failed", session_key)
-            _remove(queue, item)
             return False
+        finally:
+            self._writing.discard(event_id)
         if event_id:
             seen.append(event_id)
             del seen[:-SEEN_MAX]
