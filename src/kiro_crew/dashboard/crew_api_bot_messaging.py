@@ -317,7 +317,8 @@ async def _add_member(request: web.Request) -> web.Response:
         raise _Refused(404, "not_found", f"no channel {channel}")
     if who not in [m["id"] for m in row["members"]]:
         await _add(channel, who)
-        await _chat().refresh_members()
+    # Every time, so a retry after a failed refresh repairs who holds the tools.
+    await _chat().refresh_members()
     return web.Response(status=204)
 
 
