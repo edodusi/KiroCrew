@@ -128,3 +128,67 @@ async def test_the_gateway_runs_bot_messaging_and_delivers_to_the_channel_s_sess
     finally:
         await boot.stop_channel_host(orch)
     assert bot_messaging.running() is None
+
+
+@pytest.mark.asyncio
+async def test_a_closed_channel_session_is_replaced_and_the_message_still_arrives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    got: list[tuple[str, str]] = []
+    opened: list[str] = []
+    closed: set[str] = set()
+
+    async def harness(get_state: Any, session_key: str, text: str) -> bool:
+        got.append((session_key, text))
+        return True
+
+    async def open_session(get_state: Any, load: Any, crew_bot: str, channel: str) -> str:
+        key = f"dashboard:{crew_bot}-{channel}-{len(opened) + 1}"
+        opened.append(key)
+        return key
+
+    async def resolve(state: Any, session_key: str) -> Any:
+        # The owner closed it: the dashboard finds it neither now nor after a restart.
+        return None if session_key in closed else SimpleNamespace(key=session_key)
+
+    monkeypatch.setattr(deliver_mod, "deliver_to_session", harness)
+    monkeypatch.setattr(deliver_mod, "_resolve_slot", resolve)
+    monkeypatch.setattr(bot_messaging, "open_channel_session", open_session)
+    monkeypatch.setattr(bot_messaging, "bots_of", lambda cfg: {"momo": "Momo"})
+    monkeypatch.setattr(
+        bot_messaging, "_bot_chat_session", lambda cfg, name: f"dashboard:dm-{name}"
+    )
+    cfg = KiroCrewConfig()
+    cfg.dashboard.feature_previews = {"bot_messaging": True, "mcp_events": True}
+    orch = SimpleNamespace(
+        _cfg=cfg,
+        _channel_host_task=None,
+        _bot_messaging_task=None,
+        dashboard_state=SimpleNamespace(),
+    )
+    await boot.start_channel_host(orch, lambda name: True)
+    try:
+        chat = bot_messaging.running()
+        assert chat is not None
+        await _until(chat.running)
+        await chat.call("create_channel", {"conversation": "alpha"})
+        for member, kind in (("owner", "person"), ("momo", "bot")):
+            await chat.call("add_member", {"conversation": "alpha", "member": member, "kind": kind})
+        await chat.refresh_members()
+
+        def said(session: str, text: str) -> bool:
+            return any(s == session and f"owner: {text}" in t for s, t in got)
+
+        await chat.call(
+            "post_as_person", {"person": "owner", "conversation": "alpha", "text": "one"}
+        )
+        await _until(lambda: said("dashboard:Momo-alpha-1", "one"))
+        closed.add("dashboard:Momo-alpha-1")
+        await chat.call(
+            "post_as_person", {"person": "owner", "conversation": "alpha", "text": "two"}
+        )
+        await _until(lambda: said("dashboard:Momo-alpha-2", "two"))
+        assert chat.routes is not None
+        assert chat.routes.all() == {"momo": {"alpha": "dashboard:Momo-alpha-2"}}
+    finally:
+        await boot.stop_channel_host(orch)

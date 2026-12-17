@@ -68,6 +68,7 @@ async def start_bot_messaging(orch: Any, permitted: Callable[[str], bool]) -> No
 
 async def _run_bot_messaging(orch: Any, permitted: Callable[[str], bool], chat: Any) -> None:
     from kiro_crew.channel_host import bot_messaging
+    from kiro_crew.channel_host import deliver as deliver_mod
     from kiro_crew.channel_host.boot import admit, bot_permitted
     from kiro_crew.channel_host.deliver import deliver_to_session
     from kiro_crew.channel_host.host import ChannelHost
@@ -98,7 +99,16 @@ async def _run_bot_messaging(orch: Any, permitted: Callable[[str], bool], chat: 
         admitted = await admit(permitted, bot_messaging.SERVER, event)
         if admitted is not True:
             return admitted
-        await bot_messaging.settle_channel_seat(orch.dashboard_state, session_key)
+        state = orch.dashboard_state
+        if state is not None and await deliver_mod._resolve_slot(state, session_key) is None:
+            # The owner closed this channel session: the channel gets a new one,
+            # and the event moves to its queue.
+            await chat.routes.forget(session_key)
+            target = await chat.routes.route(bot, event)
+            if target is None:
+                return False
+            return await host.deliveries[server].put(target, bot, event)
+        await bot_messaging.settle_channel_seat(state, session_key)
         return await deliver_to_session(
             lambda: orch.dashboard_state, session_key, bot_messaging.event_text(server, event)
         )

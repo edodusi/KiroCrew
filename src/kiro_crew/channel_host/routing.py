@@ -83,6 +83,25 @@ class Routes:
                     return bot, channel
         return None
 
+    async def forget(self, session_key: str) -> None:
+        """Drop every route to *session_key*, a session that is gone, on disk first.
+
+        The channel's next event then opens a new session for it.
+        """
+        async with self._save_lock:
+            table = {
+                b: {c: k for c, k in chans.items() if k != session_key}
+                for b, chans in self.table.items()
+            }
+            table = {b: chans for b, chans in table.items() if chans}
+            await asyncio.to_thread(
+                atomic_write, self.path, json.dumps(table), restrict_to_owner=True
+            )
+            self.table = table
+        logger.info(
+            "channel host: bot_messaging session %s is gone; its route is dropped", session_key
+        )
+
     async def route(self, bot: str, event: dict[str, Any]) -> str | None:
         """The session *event* goes to: its channel's, opened on first use."""
         channel = str((event.get("data") or {}).get("conversation_id") or "")
