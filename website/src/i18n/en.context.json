@@ -822,7 +822,7 @@
     "pages.botMessaging.bot_tag": "Small tag after a Bot's name on its messages in a bot messaging channel, marking the sender as a Bot. Keep 'Bot' verbatim.",
     "pages.botMessaging.create_failed": "Error notice in the New channel dialog when the channel could not be made for a reason other than its name.",
     "pages.botMessaging.list_failed": "Error notice under the Channels header in the Bot list when the channel list or the people and Bots could not be read.",
-    "pages.botMessaging.mark_read_failed": "Error notice in a bot messaging channel when marking it read failed; it is tried again on its own.",
+    "pages.botMessaging.mark_read_failed": "Error notice in a bot messaging channel when marking it read failed; a newer message tries again.",
     "pages.botMessaging.member_you": "Short label after the owner's own row in a bot messaging channel's member list, meaning that row is the reader. One lowercase word where the language allows.",
     "pages.botMessaging.more_reactions": "Label of the menu button that holds the reactions that do not fit beside a message.",
     "pages.botMessaging.reactions_more": "Short text on that menu button: a plus sign and how many more reactions it holds. Keep '{{n}}' verbatim.",

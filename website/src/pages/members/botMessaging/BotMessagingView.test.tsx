@@ -184,5 +184,26 @@ describe('Bot messaging channel pane', () => {
     renderPane()
     expect(await screen.findByTestId('bot-messaging-system')).toHaveTextContent('Owner added Momo Helper to #team')
   })
+
+  it('a refused read mark is not sent again until a newer message shows', async () => {
+    vi.spyOn(botMessagingApi, 'listConversations').mockResolvedValue([{ ...TEAM, unread: 2 }])
+    const mark = vi.spyOn(botMessagingApi, 'markRead').mockRejectedValue(new Error('owner is not a member'))
+    renderPane()
+    await screen.findByTestId('bot-messaging-mark-read-error')
+    // The failure refetches everything; the same message on screen sends no second mark.
+    await waitFor(() => expect(vi.mocked(botMessagingApi.listMessages).mock.calls.length).toBeGreaterThan(1))
+    expect(mark).toHaveBeenCalledTimes(1)
+  })
+
+  it('the reaction buttons stay reachable by keyboard and say what they do', async () => {
+    renderPane()
+    await screen.findByText('hi')
+    const bar = screen.getByTestId('bot-messaging-message-actions')
+    expect(bar.className).not.toMatch(/(^|\s)hidden(\s|$)/)
+    const quick = within(bar).getByRole('button', { name: 'React with thumbs-up' })
+    expect(quick).toHaveAttribute('title', 'React with thumbs-up')
+    quick.focus()
+    expect(quick).toHaveFocus()
+  })
 })
 

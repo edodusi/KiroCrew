@@ -22046,7 +22046,7 @@
       "reactions_more": "+{{n}}",
       "list_failed": "Kanallar yüklenemedi.",
       "status_failed": "Teslimat durumu yüklenemedi.",
-      "mark_read_failed": "Kanal okundu olarak işaretlenemedi. Yeniden denenecek.",
+      "mark_read_failed": "Kanal okundu olarak işaretlenemedi.",
       "system_created": "{{by}}, #{{channel}} kanalını oluşturdu",
       "system_added": "{{by}}, {{member}} kişisini #{{channel}} kanalına ekledi",
       "system_removed": "{{by}}, {{member}} kişisini #{{channel}} kanalından çıkardı"

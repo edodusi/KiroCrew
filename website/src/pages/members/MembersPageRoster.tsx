@@ -591,7 +591,7 @@ export function MembersPageRosterColumn({
                 ? 'flex h-full'
                 : rosterFolded && !activeTeam
                   ? 'hidden'
-                  : activeName || activeTeam || createOpen || postCreateError
+                  : activeName || activeTeam || openChannel || createOpen || postCreateError
                     ? 'hidden md:flex'
                     : 'flex'
             } ${LIST_SHELL_CLS} relative w-full md:w-[var(--roster-w)] shrink-0 flex-col min-h-0`}

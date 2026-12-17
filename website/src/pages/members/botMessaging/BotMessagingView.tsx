@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { AtSign, Eye, Hash, HandHeart, Info, Lock, MoreHorizontal, PartyPopper, Plus, ThumbsUp, X, type LucideIcon } from 'lucide-react'
+import { AtSign, Eye, Hash, HandHeart, Info, Lock, MoreHorizontal, Plus, Sparkles, ThumbsUp, X, type LucideIcon } from 'lucide-react'
 
 import { Badge, Btn, Checkbox, Input, PanelSectionHeader, SendBtn } from '../../../components/ui'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../../components/ui/dropdown-menu'
@@ -39,7 +39,7 @@ function useTitle(c: Channel, bot: string | null): string {
 }
 
 /** Reactions are named, drawn with lucide glyphs (no emoji font is assumed). */
-const REACTION_ICONS: Record<string, LucideIcon> = { 'thumbs-up': ThumbsUp, eyes: Eye, tada: PartyPopper, thanks: HandHeart }
+const REACTION_ICONS: Record<string, LucideIcon> = { 'thumbs-up': ThumbsUp, eyes: Eye, tada: Sparkles, thanks: HandHeart }
 const QUICK_REACTIONS = ['thumbs-up', 'eyes', 'tada']
 function ReactionGlyph({ name }: { name: string }) {
   const Icon = REACTION_ICONS[name]
@@ -190,9 +190,10 @@ function MessageRow({ m, channelId, run }: { m: Msg; channelId: string; run: (p:
           </div>
         )}
       </div>
-      <div className="absolute right-2 -top-3 hidden gap-0.5 rounded-md border border-border bg-bg-elevated p-0.5 shadow-sm group-hover:flex group-focus-within:flex">
+      {/* Hidden by opacity, not display, so Tab still reaches the reactions. */}
+      <div className="absolute right-2 -top-3 flex gap-0.5 rounded-md border border-border bg-bg-elevated p-0.5 opacity-0 pointer-events-none shadow-sm group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto" data-testid="bot-messaging-message-actions">
         {shownQuick.map(emoji => (
-          <Btn key={emoji} aria-label={t('pages.botMessaging.react_quick', { emoji })} className="border-transparent px-1.5 py-0 text-[13px]" onClick={() => toggle(emoji)}>
+          <Btn key={emoji} aria-label={t('pages.botMessaging.react_quick', { emoji })} title={t('pages.botMessaging.react_quick', { emoji })} className="border-transparent px-1.5 py-0 text-[13px]" onClick={() => toggle(emoji)}>
             <ReactionGlyph name={emoji} />
           </Btn>
         ))}
@@ -442,6 +443,7 @@ export function Conversation({ channelId, bot, onToggleInfo, infoOpen, headerLea
 }) {
   const { t } = useTranslation()
   const c = useConversation(channelId)
+  const { me } = useBotMessagingUsers()
   const history = useMessages(channelId)
   const { markRead } = useBotMessagingActions()
   const [markFailed, setMarkFailed] = useState(false)
@@ -450,11 +452,17 @@ export function Conversation({ channelId, bot, onToggleInfo, infoOpen, headerLea
   // and only up to the newest message shown. A failed mark is tried again with the
   // next read of the history.
   const shownThrough = Math.max(0, ...(history.data ?? []).filter(m => !m.system).map(m => m.id))
+  // One try per message shown: a refused mark is not sent again until a newer
+  // message shows, so a mark the server keeps refusing cannot loop.
+  const tried = useRef('')
+  const isMember = !!c && c.members.includes(me)
   useEffect(() => {
-    if (unread > 0 && history.isSuccess && shownThrough > 0) {
+    const key = `${channelId}:${shownThrough}`
+    if (unread > 0 && isMember && history.isSuccess && shownThrough > 0 && tried.current !== key) {
+      tried.current = key
       markRead(channelId, shownThrough).then(() => setMarkFailed(false), () => setMarkFailed(true))
     }
-  }, [channelId, unread, history.isSuccess, history.dataUpdatedAt, shownThrough]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [channelId, unread, isMember, history.isSuccess, shownThrough]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!c) return null
   return (
     <ConversationBody

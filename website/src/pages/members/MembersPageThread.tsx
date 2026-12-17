@@ -621,6 +621,8 @@ export function MembersPageThreadColumn({
   setLeftCreateFailure, retryPostCreate,
 }: MembersPageThreadColumnProps) {
   const { t } = useTranslation()
+  // A bot messaging channel open with no Bot picked still needs the column on a phone.
+  const channelOpen = useOpenChannel() !== null
   const { rosterQuery, loaded, loadError, members } = rosterRead
   const { crewAgentsQuery, closeCrewEditor, openCrewDangerZone, profileRegistryQuery } = crewEditing
   const { teamsNoticeShown, dismissTeamsNotice, activeTeam, setTeamDialog } = teamsRead
@@ -706,7 +708,7 @@ export function MembersPageThreadColumn({
             // except while a ROSTER post-create notice is up: a failed re-read
             // opens no chat, and hiding the column would hide the one place the
             // failure and its retry are said.
-            className={`${activeName || activeTeam || postCreateError ? 'flex' : 'hidden md:flex'} flex-1 min-w-0 flex-col min-h-0 relative`}
+            className={`${activeName || activeTeam || channelOpen || postCreateError ? 'flex' : 'hidden md:flex'} flex-1 min-w-0 flex-col min-h-0 relative`}
             ref={threadColumnRef}
             // The page's main column: the thread (or the team view, or an empty
             // state), and never the side panel, which is a sibling of this section.

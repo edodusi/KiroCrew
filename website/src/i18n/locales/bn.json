@@ -21324,7 +21324,7 @@
       "reactions_more": "+{{n}}",
       "list_failed": "চ্যানেলগুলো লোড করা যায়নি।",
       "status_failed": "ডেলিভারির অবস্থা লোড করা যায়নি।",
-      "mark_read_failed": "এই চ্যানেল পড়া হয়েছে বলে চিহ্ন দেওয়া যায়নি। আবার চেষ্টা হবে।",
+      "mark_read_failed": "এই চ্যানেল পড়া হয়েছে বলে চিহ্ন দেওয়া যায়নি।",
       "system_created": "{{by}} #{{channel}} বানিয়েছে",
       "system_added": "{{by}} {{member}}-কে #{{channel}}-এ যোগ করেছে",
       "system_removed": "{{by}} {{member}}-কে #{{channel}} থেকে সরিয়েছে"

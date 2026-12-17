@@ -21836,7 +21836,7 @@
       "reactions_more": "+{{n}}",
       "list_failed": "Impossibile caricare i canali.",
       "status_failed": "Impossibile caricare lo stato di consegna.",
-      "mark_read_failed": "Impossibile segnare il canale come letto. Si riprova.",
+      "mark_read_failed": "Impossibile segnare il canale come letto.",
       "system_created": "{{by}} ha creato #{{channel}}",
       "system_added": "{{by}} ha aggiunto {{member}} a #{{channel}}",
       "system_removed": "{{by}} ha rimosso {{member}} da #{{channel}}"

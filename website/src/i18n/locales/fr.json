@@ -21836,7 +21836,7 @@
       "reactions_more": "+{{n}}",
       "list_failed": "Impossible de charger les canaux.",
       "status_failed": "Impossible de charger l’état de livraison.",
-      "mark_read_failed": "Impossible de marquer ce canal comme lu. Nouvel essai en cours.",
+      "mark_read_failed": "Impossible de marquer ce canal comme lu.",
       "system_created": "{{by}} a créé #{{channel}}",
       "system_added": "{{by}} a ajouté {{member}} à #{{channel}}",
       "system_removed": "{{by}} a retiré {{member}} de #{{channel}}"
