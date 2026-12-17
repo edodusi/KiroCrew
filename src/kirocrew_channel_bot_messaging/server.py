@@ -46,9 +46,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 from kirocrew_channel_bot_messaging import ui_tools
 from kirocrew_channel_bot_messaging.common import (
     HISTORY_MAX,
-    MAX_TEXT,
     READ_ONLY,
     Writer,
+    checked_text,
 )
 from kirocrew_channel_bot_messaging.common import message_id as message_id_of
 from kirocrew_channel_bot_messaging.feed import MAX_TIMEOUT_MS, Feed, names_for
@@ -149,7 +149,7 @@ def create_server(env: Mapping[str, str]) -> MCPServer[Any]:
             conversation,
             "message.updated",
             bot,
-            {"message_id": mid, "text": text[:MAX_TEXT]},
+            {"message_id": mid, "text": checked_text(text)},
             w.message_check(conversation, bot, "bot", mid, True),
         )
         return {"ok": True}

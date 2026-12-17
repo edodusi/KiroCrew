@@ -465,3 +465,22 @@ def test_the_posture_gate_keeps_a_bot_out_of_a_conversation_it_refuses(
     # Nothing was written there.
     status = ui.invoke("channel_status", conversation="closed-room")
     assert status["messages"] == []
+
+
+def test_a_message_past_the_limit_is_refused_not_cut(server: tuple[str, Path]) -> None:
+    url, _ = server
+    C = "too-long"
+    ui = _channel(url, C)
+    momo = FakeBot(url, "momo")
+    long = "x" * 8_001
+    with pytest.raises(ToolFailed, match="the most is 8000"):
+        ui.invoke("post_as_person", person="zezhen", conversation=C, text=long)
+    with pytest.raises(ToolFailed, match="the most is 8000"):
+        momo.tools.invoke("send_message", conversation=C, text=long)
+    sent = momo.tools.invoke("send_message", conversation=C, text="short")
+    with pytest.raises(ToolFailed, match="the most is 8000"):
+        momo.tools.invoke(
+            "update_message", conversation=C, message_id=sent["message_id"], text=long
+        )
+    history = momo.tools.invoke("read_history", conversation=C)["messages"]
+    assert [m["text"] for m in history] == ["short"]

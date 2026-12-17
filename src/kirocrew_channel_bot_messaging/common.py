@@ -18,6 +18,16 @@ from kirocrew_channel_bot_messaging.guard import Keys
 from kirocrew_channel_bot_messaging.store import Store, StoreError
 
 MAX_TEXT = 8_000
+
+
+def checked_text(text: str) -> str:
+    """*text*, refused past :data:`MAX_TEXT` rather than cut: a cut send would succeed
+    and lose the rest without a word."""
+    if len(text) > MAX_TEXT:
+        raise ToolError(f"text is {len(text)} characters; the most is {MAX_TEXT}")
+    return text
+
+
 MAX_TITLE = 200
 HISTORY_MAX = 200
 #: Channel, person and bot ids: plain tokens, so they never carry markup.
@@ -102,7 +112,7 @@ class Writer:
     def post(self, conversation: str, member: str, kind: str, text: str) -> dict[str, Any]:
         if not text.strip():
             raise ToolError("text is empty")
-        data = {"text": text[:MAX_TEXT], "thread": ""}
+        data = {"text": checked_text(text), "thread": ""}
         seq = self.append(
             conversation, "message.posted", member, data, self.must_be(conversation, member, kind)
         )
