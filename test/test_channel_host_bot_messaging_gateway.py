@@ -90,11 +90,12 @@ async def test_the_gateway_runs_bot_messaging_and_delivers_to_the_channel_s_sess
         await chat.refresh_members()
         # As the owner's Crew API route does: announced, then posted.
         for channel in ("beta", "alpha"):
-            chat.expect_owner_post(channel, f"hello {channel}")
-            await chat.call(
+            token = chat.expect_owner_post(channel, f"hello {channel}")
+            posted = await chat.call(
                 "post_as_person",
                 {"person": "owner", "conversation": channel, "text": f"hello {channel}"},
             )
+            chat.finish_owner_post(channel, f"hello {channel}", token, posted["message_id"])
 
         def said(session: str, text: str) -> bool:
             return any(s == session and f"owner: {text}" in t for s, t in got)

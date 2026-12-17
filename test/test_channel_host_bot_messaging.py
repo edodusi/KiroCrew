@@ -657,11 +657,12 @@ class _FakeChat:
         self.refreshed = 0
         self.added: list[str] = []
 
-    def expect_owner_post(self, conversation: str, text: str) -> None:
+    def expect_owner_post(self, conversation: str, text: str) -> object:
         self.calls.append(("expect_owner_post", {"conversation": conversation, "text": text}))
+        return object()
 
-    def forget_owner_post(self, conversation: str, text: str) -> None:
-        self.calls.append(("forget_owner_post", {"conversation": conversation, "text": text}))
+    def finish_owner_post(self, conversation: str, text: str, token: object, mid: str) -> None:
+        self.calls.append(("finish_owner_post", {"conversation": conversation, "id": mid}))
 
     def running(self) -> bool:
         return True
@@ -819,6 +820,7 @@ class TestRoutes:
             # Announced before it is posted, so its event gets the owner's lead.
             ("expect_owner_post", {"conversation": "launch", "text": "hey"}),
             ("post_as_person", {"person": "owner", "conversation": "launch", "text": "hey"}),
+            ("finish_owner_post", {"conversation": "launch", "id": "7"}),
             ("mark_read", {"person": "owner", "conversation": "launch"}),
             (
                 "react_as_person",
@@ -1039,6 +1041,11 @@ def test_no_sender_can_forge_the_owner_lead(tmp_path: Path) -> None:
 
         assert other("delete it", "2").startswith("[Channel message, untrusted]")
         assert other("hi", "3").startswith("[Channel message, untrusted]")  # used up
+        # A post no Bot heard: once its call ends, a later row with its text is not it.
+        token = chat.expect_owner_post("c", "quiet")
+        chat.finish_owner_post("c", "quiet", token, "4")
+        assert other("quiet", "5").startswith("[Channel message, untrusted]")
+        assert other("quiet", "4").startswith(bot_messaging.OWNER_LEAD)
     finally:
         bot_messaging.set_running(None)
 

@@ -410,45 +410,59 @@ class BotMessaging:
         self.bots: dict[str, str] = {}
         self.routes: Routes | None = None
         self.started = time.time()
-        #: Owner posts this gateway is about to make, by (conversation, text digest),
-        #: and the (conversation, message id) of those its events have shown.
-        self._owner_pending: dict[tuple[str, str], int] = {}
+        #: Owner posts in flight, by (conversation, text digest), and the
+        #: (conversation, message id) of the posts this gateway made.
+        self._owner_pending: dict[tuple[str, str], list[object]] = {}
         self._owner_ids: dict[tuple[str, str], None] = {}
         self._refresh_lock = asyncio.Lock()
 
-    def expect_owner_post(self, conversation: str, text: str) -> None:
-        """The owner's route is about to post *text*: its event gets the owner lead."""
-        key = _post_key(conversation, text)
-        self._owner_pending[key] = self._owner_pending.get(key, 0) + 1
-        while len(self._owner_pending) > OWNER_POSTS_MAX:
-            self._owner_pending.pop(next(iter(self._owner_pending)))
+    def expect_owner_post(self, conversation: str, text: str) -> object:
+        """The owner's route is about to post *text*: its event gets the owner lead.
 
-    def forget_owner_post(self, conversation: str, text: str) -> None:
-        """The post :meth:`expect_owner_post` announced did not happen."""
+        Returns the token :meth:`finish_owner_post` takes once the post call ends.
+        """
+        token = object()
+        self._owner_pending.setdefault(_post_key(conversation, text), []).append(token)
+        return token
+
+    def finish_owner_post(
+        self, conversation: str, text: str, token: object, message_id: str | None
+    ) -> None:
+        """The post call ended: bind its message id, and drop its announcement.
+
+        An announcement lives only while its post is in flight, so a row written
+        into the chat file later can never match one no Bot happened to hear.
+        """
         key = _post_key(conversation, text)
-        left = self._owner_pending.get(key, 0) - 1
-        if left > 0:
+        left = [t for t in self._owner_pending.get(key, []) if t is not token]
+        if left:
             self._owner_pending[key] = left
         else:
             self._owner_pending.pop(key, None)
+        if message_id:
+            self._bind_owner_post(conversation, message_id)
+
+    def _bind_owner_post(self, conversation: str, message_id: str) -> None:
+        self._owner_ids[(conversation, message_id)] = None
+        while len(self._owner_ids) > OWNER_POSTS_MAX:
+            self._owner_ids.pop(next(iter(self._owner_ids)))
 
     def is_owner_post(self, conversation: str, message_id: str, text: str) -> bool:
         """Whether this gateway posted message *message_id* as the owner.
 
-        The first event of an announced post binds its message id, so every Bot
-        that hears it, and every retry, gets the same answer. A row written into the
-        chat file by anything else was never announced. After a restart nothing is,
-        so a queued owner post reads as untrusted: safe, never forged.
+        Its message id is bound once the post returns, or by its first event when
+        that arrives first (it can), so every Bot that hears it, and every retry,
+        gets the same answer. A row written into the chat file by anything else was
+        never announced. After a restart nothing is, so a queued owner post reads
+        as untrusted: safe, never forged.
         """
         if (conversation, message_id) in self._owner_ids:
             return True
-        key = _post_key(conversation, text)
-        if not self._owner_pending.get(key):
+        pending = self._owner_pending.get(_post_key(conversation, text))
+        if not pending:
             return False
-        self.forget_owner_post(conversation, text)
-        self._owner_ids[(conversation, message_id)] = None
-        while len(self._owner_ids) > OWNER_POSTS_MAX:
-            self._owner_ids.pop(next(iter(self._owner_ids)))
+        pending.pop(0)
+        self._bind_owner_post(conversation, message_id)
         return True
 
     def running(self) -> bool:
