@@ -293,6 +293,71 @@ def test_shell_command_refusal_reaches_a_wrapped_command_inside_a_nested_shell()
     assert R.shell_command_refusal("sh -c 'timeout 5 env sudo git push'")
 
 
+#: Windows spellings of a refused command, each beside the bare spelling whose refusal it
+#: must get: a program suffix in any case, a path with either separator, and the
+#: ``cmd`` and PowerShell wrappers.
+_WINDOWS_SPELLINGS = [
+    ("git.exe push origin main", "git push origin main"),
+    ("GIT.EXE push origin main", "git push origin main"),
+    ("git.cmd push", "git push"),
+    ("gh.exe pr merge 1", "gh pr merge 1"),
+    ("gh.exe api /user", "gh api /user"),
+    ("curl.exe https://example.invalid", "curl https://example.invalid"),
+    ("wget.exe https://example.invalid", "wget https://example.invalid"),
+    ("ssh.exe example.invalid", "ssh example.invalid"),
+    ('"C:/Program Files/Git/cmd/git.exe" push origin main', "git push origin main"),
+    ('"C:\\Program Files\\Git\\cmd\\git.exe" push origin main', "git push origin main"),
+    ("C:\\Git\\cmd\\git.exe push", "git push"),
+    ("env --unset curl.exe https://example.invalid", "env --unset curl https://example.invalid"),
+    ('cmd /c "git push origin main"', "git push origin main"),
+    ('"cmd.exe" /c "git push origin main"', "git push origin main"),
+    ("CMD /C git push", "git push"),
+    ('cmd /d /s /k "gh pr merge 1"', "gh pr merge 1"),
+    ('cmd /r"git push"', "git push"),
+    ('powershell -Command "git push origin main"', "git push origin main"),
+    ("powershell.exe -NoProfile -Comm 'gh api /user'", "gh api /user"),
+    ("pwsh -c 'git push origin main'", "git push origin main"),
+    ("pwsh -C 'cmd /c curl.exe https://example.invalid'", "curl https://example.invalid"),
+    ("bash.exe -c 'git push origin main'", "git push origin main"),
+]
+
+#: Read-only diagnostics the watcher prompt names, and a test run, inside the wrappers.
+_WINDOWS_ALLOWED = [
+    "cmd /c npm test",
+    'cmd /c "gh run view 1 --log-failed"',
+    "pwsh -c 'gh pr view 1 --comments'",
+    "powershell -Command 'gh pr checks 1'",
+    "git.exe status",
+    "C:\\Git\\cmd\\git.exe log --oneline -5",
+]
+
+
+@pytest.fixture
+def on_windows(monkeypatch):
+    monkeypatch.setattr(R, "IS_WINDOWS", True, raising=False)
+
+
+@pytest.mark.parametrize(("command", "bare"), _WINDOWS_SPELLINGS)
+def test_on_windows_a_windows_spelling_gets_the_bare_spellings_refusal(on_windows, command, bare):
+    assert R.shell_command_refusal(command) == R.shell_command_refusal(bare) != ""
+
+
+@pytest.mark.parametrize("command", _WINDOWS_ALLOWED)
+def test_on_windows_the_wrapped_read_only_diagnostics_stay_allowed(on_windows, command):
+    assert R.shell_command_refusal(command) == ""
+
+
+@pytest.mark.parametrize("command", _REFUSED + _ALLOWED)
+def test_on_windows_every_posix_verdict_holds(on_windows, command):
+    assert bool(R.shell_command_refusal(command)) == (command in _REFUSED)
+
+
+@pytest.mark.parametrize(("command", "bare"), _WINDOWS_SPELLINGS)
+def test_off_windows_the_program_word_is_read_as_before(monkeypatch, command, bare):
+    monkeypatch.setattr(R, "IS_WINDOWS", False, raising=False)
+    assert R.shell_command_refusal(command) == ""
+
+
 def test_glab_is_known_to_the_option_table_but_has_no_denylist_yet():
     """PRODUCT GAP (reported, not fixed here): ``glab`` is unguarded end to end.
 

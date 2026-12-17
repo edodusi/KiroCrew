@@ -327,9 +327,11 @@ it as a user alias. A `gh` verb outside gh's list is not refused yet. The repo's
 **What that leaves un-confined, stated plainly.** The denylist gates the command a request
 ASKS for, not what that command then does, so it is a first barrier and not a boundary. It
 reads the wrappers it knows, including `script -c` and every unique prefix of `script
---command` (`--comm=`, `--c`), but a nested interpreter (`python3 -c`, a script file), a
-command name held in a variable (`G=gh; $G …`) or `find -exec` still runs a denied command
-past it. Those are known bypasses, not gaps to close here:
+--command` (`--comm=`, `--c`), and on Windows `cmd /c` and `powershell -Command`, but a nested
+interpreter (`python3 -c`, a script file, `powershell -EncodedCommand` or `-File`, a
+PowerShell command line with no `-Command` before it), a command name held in a variable
+(`G=gh; $G …`) or `find -exec` still runs a denied command past it, and off Windows `cmd` and
+`pwsh -c` are not unwrapped. Those are known bypasses, not gaps to close here:
 
 * **Credentials are confined only on the subprocess fallback.** Under
   `sandboxed_spawn_argv(mode="strict")` (the `AgentRunner` fallback) a NESTED process
@@ -621,6 +623,18 @@ line. A `#` inside a word (`echo a#b`) is not a comment. Heredoc bodies are not 
 quotes in a body can still pair up across lines, as on main.
 A redirect target is a file name, so `echo hi > ./curl` stays allowed.
 
+On Windows (`platform_compat.IS_WINDOWS`) every table lookup reads the program word as Windows
+runs it (`_program`): the part after the last `/` or `\`, in lower case, with a trailing `.exe`,
+`.cmd` or `.bat` dropped as the core command check drops it (`_strip_win_program_suffix`). So
+`GIT.EXE push`, `curl.exe` and `"C:\Program Files\Git\cmd\git.exe" push` get the refusal
+`git push` and `curl` get, and `bash.exe -c` is read as `bash -c`. cmd and PowerShell keep a
+backslash as a path separator where both splits drop an unquoted one, so a line holding a
+backslash is also read with each `\` as `/`. `cmd` with `/c`, `/k` or `/r` (any case, the command
+glued on or not) and `powershell` or `pwsh` with `-Command` or a prefix of it (`-c` included) are
+unwrapped like `sh -c`: the command they run is re-analyzed from the top with the same tables,
+so `cmd /c npm test` and `pwsh -c 'gh pr view 1 --comments'` stay allowed. Off Windows the
+program word is read as before, so Linux and macOS verdicts do not change.
+
 Reaching the subcommand also means skipping GLOBAL OPTIONS correctly. A valueless option must not
 swallow the verb: `git --no-pager push`, `--paginate`, `--bare`, `--literal-pathspecs` and
 `--no-replace-objects` must be refused like a bare `git push`. Value-taking global options are
@@ -652,6 +666,7 @@ pushing) and `exec pytest -q` stay allowed. A dedicated test pins that non-over-
 - Value-taking wrapper long options (`_WRAPPER_VALUE_TAKING_LONG_OPTIONS`, such as `env --unset`) consume their value, so the command behind them is inspected. (D-117)
 - A bare `&` splits commands like `;`, and `(` and `)` split too, so `true & gh pr comment …` and `echo $(gh pr ready)` are refused; a benign trailing `& true` passes. (D-128)
 - `eval`, `script -c` and `watch` scripts are re-analyzed; a quoted separator stays in its word, while main's quote-blind split still runs; text the quote-aware split cannot read gets only the quote-blind split, as on main, and is never refused for that alone; `$'...'` / `$"..."` opens a quote at the `$`, so `eval $'gh pr ready 1'` is refused and `bash -c "printf $'a\n'"` passes; an unquoted word-initial `#` comments out the line, so comment apostrophes cannot hide `sh -c "true;gh pr ready"` on the next line, while `eval 'echo hi' # it's`, `echo a#b` and `printf '%s\n' ';' curl` pass. (D-143)
+- On Windows every table lookup reads the program word as Windows runs it (the last part after `/` or `\`, any case, `.exe`/`.cmd`/`.bat` dropped), a line holding a backslash is also read with it as `/`, and `cmd /c`/`/k`/`/r` and `powershell`/`pwsh -Command` (or a prefix such as `-c`) are re-analyzed from the top; `cmd /c npm test` stays allowed, and off Windows no verdict changes. (D-145)
 
 ### Why the protected-branch denylist normalizes before it matches
 

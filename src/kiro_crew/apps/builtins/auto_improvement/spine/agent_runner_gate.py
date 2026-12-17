@@ -29,6 +29,8 @@ from kiro_crew.hooks import (
     hook_gate_kwargs,
     hooks_config_from_config_dict,
 )
+from kiro_crew.platform_compat import IS_WINDOWS
+from kiro_crew.security.shell_normalizer import _strip_win_program_suffix
 
 #: The facade's logger, named from this package so the app loader's copy shares it too.
 logger = logging.getLogger(f"{__package__}.agent_runner")
@@ -287,6 +289,18 @@ _SHELL_BINARIES = frozenset({"sh", "bash", "zsh", "dash", "ksh", "ash", "fish", 
 _MAX_UNWRAP_DEPTH = 6
 
 
+def _program(word: str) -> str:
+    """The program *word* runs, as the tables name it: its last path part, in lower case.
+
+    On Windows a ``\\`` ends a path part too, and a trailing ``.exe``, ``.cmd`` or ``.bat``
+    is dropped, as the core command check reads it: ``C:\\Git\\cmd\\GIT.EXE`` is ``git``.
+    """
+    name = word.rsplit("/", 1)[-1].lower()
+    if IS_WINDOWS:
+        name = _strip_win_program_suffix(name.rsplit("\\", 1)[-1])
+    return name
+
+
 def shell_command_refusal(command: object) -> str:
     """A reason string when ``command`` must be refused, else ``""``.
 
@@ -365,6 +379,10 @@ def _refusal(text: str, *, depth: int) -> str:
     # the quote-aware split above only ADDS commands to check. The quote-blind split is
     # always run too, so whatever it finds stays refused.
     segments += _segments(text)
+    if IS_WINDOWS and "\\" in text:
+        # cmd and PowerShell read a backslash as a path separator, where both splits drop
+        # an unquoted one (`C:\Git\cmd\git.exe` reads as `C:Gitcmdgit.exe`): read it so too.
+        segments += _segments(text.replace("\\", "/"))
     # Both splits usually find the same commands; check each distinct one once, so the
     # cost of nested wrappers does not multiply per level.
     for words in map(list, dict.fromkeys(map(tuple, segments))):
@@ -373,7 +391,7 @@ def _refusal(text: str, *, depth: int) -> str:
             words = words[1:]
         if not words:
             continue
-        binary = words[0].rsplit("/", 1)[-1].lower()
+        binary = _program(words[0])
 
         # A shell's `-c` argument is a nested script: re-analyze it from the top so
         # separators and further wrappers inside it are seen too.
@@ -387,6 +405,22 @@ def _refusal(text: str, *, depth: int) -> str:
                         return reason
                     break
             # Fall through: a shell invoked WITHOUT -c still gets its own args checked below.
+
+        # On Windows, cmd runs the rest of its line after `/c`, `/k` or `/r` (any case, the
+        # command glued on or not: `/c"git push"`), and PowerShell what follows `-Command`
+        # or a prefix of it (`-c`, `-Comm`): re-analyze it from the top, as for `sh -c`.
+        if IS_WINDOWS and binary in ("cmd", "powershell", "pwsh"):
+            for i, word in enumerate(words[1:], start=1):
+                flag = word.lower()
+                if binary == "cmd" and flag[:2] in ("/c", "/k", "/r"):
+                    inner = " ".join([word[2:], *words[i + 1 :]])
+                elif binary != "cmd" and flag.startswith("-c") and "-command".startswith(flag):
+                    inner = " ".join(words[i + 1 :])
+                else:
+                    continue
+                if reason := _refusal(inner, depth=depth + 1):
+                    return reason
+                break
 
         # `eval` joins its arguments and runs them as a script. Re-check that script
         # whole, before any option or VAR=value stripping: the wrapper path would drop
@@ -446,7 +480,7 @@ def _refusal(text: str, *, depth: int) -> str:
                         # Only consume it if it is not itself a command we know — otherwise a
                         # crafted `env --unset curl git push` would eat the very binary we must
                         # inspect. A recognized command is left in place to be checked.
-                        nxt = wrapped[0].rsplit("/", 1)[-1].lower()
+                        nxt = _program(wrapped[0])
                         if nxt in _FORBIDDEN_SUBCOMMANDS or nxt in _FORBIDDEN_BINARIES:
                             break
                         wrapped = wrapped[1:]

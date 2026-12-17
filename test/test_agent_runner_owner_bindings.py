@@ -68,6 +68,7 @@ _DEFINED: dict[str, frozenset[str]] = {
             "_allowlist_deny_reason",
             "_bare_event",
             "_governance_denial",
+            "_program",
             "_refusal",
             "_requested_command",
             "_segments",
