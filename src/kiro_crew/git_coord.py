@@ -20,7 +20,7 @@ try:  # Windows-only module; absent on POSIX.
 except ImportError:  # pragma: no cover - POSIX
     msvcrt = None  # type: ignore[assignment]
 
-from kiro_crew import platform_compat
+from kiro_crew import git_coord_output, platform_compat
 from kiro_crew.git_worktree_scope import git_path_output
 from kiro_crew.sandbox import (
     create_subprocess_limited,
@@ -1086,12 +1086,34 @@ async def reinit_workspace_for_retry(run: Project) -> bool:
     return True
 
 
+async def _read_git_output(
+    proc: asyncio.subprocess.Process, args: tuple[str, ...], work_dir: str
+) -> tuple[bytes, bytes]:
+    """Git's stdout and stderr, read until git exits plus a short drain.
+
+    A hook's background job that keeps git's output open does not hold the run's
+    step past that drain (``git_coord_output.read_until_exit``); the one warning
+    names the command and where it ran.
+    """
+    stdout, stderr, stopped = await git_coord_output.read_until_exit(proc)
+    if stopped:
+        logger.warning(
+            "%r in %s exited, but a process it started (a hook's background job) still "
+            "held its output %.0fs later; stopped reading it",
+            " ".join(("git", *args)),
+            work_dir,
+            git_coord_output.EXIT_DRAIN_SECS,
+        )
+    return stdout, stderr
+
+
 async def _is_git_repo(path: str) -> bool:
     # git runs against an agent-selected repo whose local hooks and config can
     # execute code, so route through the sandbox chokepoint (OS isolation +
     # credential-scrubbed env).
+    probe = ("rev-parse", "--is-inside-work-tree")
     argv, env, cleanup = await sandboxed_spawn_argv_async(
-        ["git", "rev-parse", "--is-inside-work-tree"], _prepare=sandboxed_spawn_argv
+        ["git", *probe], _prepare=sandboxed_spawn_argv
     )
     try:
         proc = await create_subprocess_limited(
@@ -1101,7 +1123,7 @@ async def _is_git_repo(path: str) -> bool:
             stderr=asyncio.subprocess.PIPE,
             env=env,
         )
-        await proc.communicate()
+        await _read_git_output(proc, probe, path)
         return proc.returncode == 0
     except (FileNotFoundError, NotADirectoryError):
         # Something in the invocation is NOT THERE, which is genuinely
@@ -1145,7 +1167,7 @@ async def _git(work_dir: str, *args: str, errors: str = "strict") -> str:
             stderr=asyncio.subprocess.PIPE,
             env=env,
         )
-        stdout, stderr = await proc.communicate()
+        stdout, stderr = await _read_git_output(proc, args, work_dir)
     finally:
         if cleanup:
             Path(cleanup).unlink(missing_ok=True)

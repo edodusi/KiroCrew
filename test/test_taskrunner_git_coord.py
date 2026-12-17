@@ -10,6 +10,7 @@ length limit. The ``TestGitCoord`` tests need a real ``git`` and carry ``require
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -1451,8 +1452,18 @@ async def test_git_lifts_the_path_length_limit_on_windows_only(monkeypatch, wind
         seen.append(list(argv))
         return list(argv), {}, None
 
+    def _closed_pipe() -> asyncio.StreamReader:
+        pipe = asyncio.StreamReader()
+        pipe.feed_eof()
+        return pipe
+
     async def _proc(*_argv, **_k):
-        return SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b"", b"")))
+        return SimpleNamespace(
+            returncode=0,
+            stdout=_closed_pipe(),
+            stderr=_closed_pipe(),
+            wait=AsyncMock(return_value=0),
+        )
 
     monkeypatch.setattr(git_coord.platform_compat, "IS_WINDOWS", windows)
     monkeypatch.setattr(git_coord, "sandboxed_spawn_argv_async", _spawn)
