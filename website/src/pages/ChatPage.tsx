@@ -8,7 +8,7 @@ import { useAppSelector, store, type AppDispatch } from '../store'
 import { announcementTail, pendingApprovalsOf, useTranscriptAnnouncement } from '../hooks/useTranscriptAnnouncement'
 import { useUserRowSpeaker } from './chat/shared-crew/MessageByline'
 import {
-  switchSlot, openActivityPanel, openActivityToTab, selectSubagent, mcpAppKey, selectSlotToolLog, setPendingInput, selectPageLoaded,
+  switchSlot, openActivityPanel, openActivityToTab, selectSubagent, mcpAppKey, selectSlotToolLog, setPendingInput, selectPageLoaded, abortActiveOlderFetch,
 } from '../store/chatSlice'
 import { isDraftApplied, mergeReplyIntoDraft } from '../utils/chatDrafts'
 import type { ComposeSendOutcome, ComposeSendResult } from '../components/chat/GrillCard'
@@ -77,6 +77,8 @@ import { busySteerFlag, slotBusySteer } from '../components/chat-input/busySend'
 import { useSessionAutomation } from './chat/page/sessionAutomation'
 import { useTranscriptJumps } from './chat/page/transcriptJumps'
 import { useTranscriptWidth } from './chat/TranscriptScrollShell'
+import OlderMessagesSpinner from './chat/OlderMessagesSpinner'
+import { attachUserScrollIntent } from '../utils/searchScroll'
 
 
 // No arbitrary cap on pinned-jump page loads: the loop terminates when the
@@ -1062,12 +1064,29 @@ export default function ChatPage({ mode, embedded, embedMode, popout, noUrlSync 
   )
   const {
     messageToDisplayIdx, navigateToTurn, chatNav, turnStepAnnouncement, chatPins, chatPinsLoading, isPinned, setPendingPinnedJump, handleEditLastRequest, handleJumpToPinnedMessage, handleJumpToQuote,
-    handleJumpToPin, handleJumpToSearchHit, handlePutPinInComposer, handleTogglePinForMessage, handleUnpinById, handleShowPins, pinError, pinStatus, dismissPinStatus, quoteJumpFor, quoteMark,
+    handleJumpToPin, handleJumpToSearchHit, handlePutPinInComposer, handleTogglePinForMessage, handleUnpinById, handleShowPins, pinError, pinStatus, dismissPinStatus, pageWalkShown, cancelPageWalk, quoteJumpFor, quoteMark,
   } = useTranscriptPins({
     embedded, dispatch, isMobile, activeSlot, messages, messagesRef, slotRunning, splitMode, crewWindow, slotHasMore, slotOldestIndex, cursorIsForActiveSlot, loadingOlder, activeViewIsBoundedPage,
     isWelcomeState, activeSlotRemoteBound, scrollerRef, search, navToDisplayIndex, navToMessage, pinnedJumpChrome, scrollToPinnedPrompt, rowOfMessage, markStep, markJump, splitFeatureEnabled, regenerating, setEditLast, editSeqRef,
     renderedDisplayItems, renderedTranscript, rowsTrailList, insertIntoComposer: insertDashboardReply, jumpWalkingRef,
   })
+  // The transcript's one older-messages spinner: for a page landing while the
+  // reader is near the top, and for the whole wait of a card or search jump.
+  // It lives in chrome, never over rows: in the pinned card while one is
+  // shown, else in the earlier-messages bar at the top of the list.
+  // Ending the walk drops its in-flight page too, as the reader's scroll does
+  // for any page that is not a jump's.
+  const endPageWalk = useCallback(() => { cancelPageWalk(); abortActiveOlderFetch() }, [cancelPageWalk])
+  const olderSpinner = pageWalkShown || (loadingOlder && spinnerNearTop)
+    ? <OlderMessagesSpinner onCancel={pageWalkShown ? endPageWalk : undefined} />
+    : null
+  // The reader's own scroll ends a walk the spinner shows. Only input with a
+  // direction counts (a wheel, a drag, a scroll key, a scrollbar grab): a tap
+  // on a row moves nothing and leaves the walk alone.
+  useEffect(() => {
+    if (!pageWalkShown) return
+    return attachUserScrollIntent(scrollerRef.current ?? undefined, (dir) => { if (dir) endPageWalk() })
+  }, [pageWalkShown, endPageWalk, scrollerRef])
   // The banner's jump. A prompt older than the loaded rows (PROMPT_ABOVE_IDX)
   // has no row to glide to, so the pinned-message jump pages older history in
   // until it lands, under the card as a loaded prompt lands, with the "earlier
@@ -1326,7 +1345,7 @@ export default function ChatPage({ mode, embedded, embedMode, popout, noUrlSync 
             <ChatTitleOverlay
               embedMode={embedMode} popout={popout} activeSlot={activeSlot} dispatch={dispatch} filteredSlots={filteredSlots} isMobile={isMobile} titleInTopbar={titleInTopbar}
               activityOpen={activityOpen} setActionError={setActionError} showActionError={showActionError} onPinCollapsedHeight={onPinCollapsedHeight} pinCardRef={pinCardRef}
-              pinExpanded={pinExpanded} pinFoldRef={pinFoldRef} pinned={pinned} scrollToPinnedPrompt={jumpToBannerPrompt} scrollTranscriptBy={scrollTranscriptBy} setPinExpanded={setPinExpanded}
+              pinExpanded={pinExpanded} pinFoldRef={pinFoldRef} pinned={pinned} pinnedSpinner={pinned ? olderSpinner : null} scrollToPinnedPrompt={jumpToBannerPrompt} scrollTranscriptBy={scrollTranscriptBy} setPinExpanded={setPinExpanded}
               activePoppedOut={activePoppedOut} focusActivePopout={focusActivePopout} openActivePopout={openActivePopout} returnSelfToMain={returnSelfToMain} splitFeatureEnabled={splitFeatureEnabled}
               currentSlot={currentSlot} headerColorStyle={headerColorStyle} headerBand={headerBand} effectiveMode={effectiveMode} title={title} activeIsSplitAnchor={activeIsSplitAnchor} editingTitle={editingTitle} enterSplit={enterSplit}
               setEditingTitleSlot={setEditingTitleSlot} setSidebarPinned={setSidebarPinned} sidebarAutoHidden={sidebarAutoHidden} sidebarPinned={sidebarPinned} sidePanelDock={sidePanelDock}
@@ -1350,7 +1369,7 @@ export default function ChatPage({ mode, embedded, embedMode, popout, noUrlSync 
               footerToolsReturned={footerToolsReturned}
               liveFoot={<EngineSubagentLiveCard slot={activeSlot} running={slotRunning} turnMark={`${currentSlot?.turn_gen ?? ''}:${currentSlot?.turn ?? ''}`} />}
               toggleAct={toggleAct} renderedDisplayItems={renderedDisplayItems} stableMsgKey={stableMsgKey} virtualKey={virtualKey} handleLoadEarlier={handleLoadEarlier}
-              spinnerNearTop={spinnerNearTop} virt={virt} visibleDisplayItems={visibleDisplayItems} chatNav={chatNav} navigateToTurn={navigateToTurn} turnStepAnnouncement={turnStepAnnouncement} announcement={announcement}
+              barSpinner={pinned ? null : olderSpinner} virt={virt} visibleDisplayItems={visibleDisplayItems} chatNav={chatNav} navigateToTurn={navigateToTurn} turnStepAnnouncement={turnStepAnnouncement} announcement={announcement}
               renderFarmItem={renderFarmItem} renderMessage={renderMessage} renderTurnItem={renderTurnItem}
             />
             </SearchHighlightContext.Provider>

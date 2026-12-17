@@ -1,4 +1,4 @@
-import { forwardRef, type ComponentPropsWithoutRef, type MutableRefObject, type Dispatch, type SetStateAction } from 'react'
+import { forwardRef, type ComponentPropsWithoutRef, type MutableRefObject, type Dispatch, type SetStateAction, type ReactNode } from 'react'
 import { CrewWorkerBreadcrumb } from '../../../components/crew/CrewWorkerBreadcrumb'
 import { Undo2, ExternalLink, Columns2, Search } from 'lucide-react'
 import type { SidePanelDock } from '../../../hooks/useSidePanelDock'
@@ -42,6 +42,8 @@ interface ChatTitleOverlayProps {
   pinExpanded: boolean
   pinFoldRef: MutableRefObject<HTMLDivElement | null>
   pinned: PinnedPromptState | null
+  /** The page's older-messages spinner, drawn in the pinned card while one is shown. */
+  pinnedSpinner?: ReactNode
   scrollToPinnedPrompt: (target: number) => void
   scrollTranscriptBy: (dy: number) => void
   setPinExpanded: Dispatch<SetStateAction<boolean>>
@@ -105,7 +107,7 @@ const TipClickable = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<typeof 
  * The session title row over the transcript (header menu, title, pop-out, side panel and split controls, the header fade), the pinned-prompt fold sentinel, and the pinned prompt.
  */
 export default function ChatTitleOverlay({
-  embedMode, popout, activeSlot, dispatch, filteredSlots, isMobile, titleInTopbar, activityOpen, setActionError, showActionError, onPinCollapsedHeight, pinCardRef, pinExpanded, pinFoldRef, pinned,
+  embedMode, popout, activeSlot, dispatch, filteredSlots, isMobile, titleInTopbar, activityOpen, setActionError, showActionError, onPinCollapsedHeight, pinCardRef, pinExpanded, pinFoldRef, pinned, pinnedSpinner,
   scrollToPinnedPrompt, scrollTranscriptBy, setPinExpanded, activePoppedOut, focusActivePopout, openActivePopout, returnSelfToMain, splitFeatureEnabled, currentSlot, headerColorStyle, headerBand = true, effectiveMode, title,
   activeIsSplitAnchor, editingTitle, enterSplit, setEditingTitleSlot, setSidebarPinned, sidebarAutoHidden, sidebarPinned, sidePanelDock, splitAnchorForActive, toggleAct, openSidebar, sidebarOnScreen,
   sidebarOpen, sidePanelWantsMount, mobileNewSessionItem, mobileSessionsToggle, onPromote, promoting, onOpenSearch,
@@ -341,6 +343,7 @@ export default function ChatTitleOverlay({
             onCollapsedHeight={onPinCollapsedHeight}
             promptKey={pinCandidateKey(pinned.idx, pinned.ts)}
             scrollTranscriptBy={scrollTranscriptBy}
+            spinner={pinnedSpinner}
           />
         )}
       </div>

@@ -467,6 +467,14 @@ export function useTranscriptPins({
     ? i18nT(chatPinsError === 'pin' ? 'pages.chat.pins.pin_failed' : 'pages.chat.pins.unpin_failed')
     : null)
   const pinStatus = pinNotice ?? (chatPinsError === 'pin_limit' ? i18nT('pages.chat.pins.pin_limit_reached') : null)
+  // While the pinned card's jump or a search hit's waits for older messages
+  // and their rows (a far hit can take many pages), the transcript's
+  // older-messages spinner shows; the reader's own scroll or a tap on it ends
+  // the walk. Other jumps stay pending.
+  const pageWalkShown = !!pendingPinnedJump && (!!pendingPinnedJump.landUnderCard || pendingPinnedJump.origin === 'search')
+  const cancelPageWalk = useCallback(() => {
+    setPendingPinnedJump(jump => (jump?.landUnderCard || jump?.origin === 'search' ? null : jump))
+  }, [])
   const dismissPinStatus = useCallback(() => {
     setPinNotice(null)
     setPinLoadError(null)
@@ -486,6 +494,6 @@ export function useTranscriptPins({
 
   return {
     messageToDisplayIdx, navigateToTurn, chatNav, turnStepAnnouncement, chatPins, chatPinsLoading, isPinned, setPendingPinnedJump, handleEditLastRequest, handleJumpToPinnedMessage, handleJumpToQuote,
-    handleJumpToPin, handleJumpToSearchHit, handlePutPinInComposer, handleTogglePinForMessage, handleUnpinById, handleShowPins, pinError, pinStatus, dismissPinStatus, quoteJumpFor, quoteMark,
+    handleJumpToPin, handleJumpToSearchHit, handlePutPinInComposer, handleTogglePinForMessage, handleUnpinById, handleShowPins, pinError, pinStatus, dismissPinStatus, pageWalkShown, cancelPageWalk, quoteJumpFor, quoteMark,
   }
 }
