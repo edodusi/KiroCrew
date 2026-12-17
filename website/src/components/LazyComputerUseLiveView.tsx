@@ -45,7 +45,7 @@ export default function LazyComputerUseLiveView() {
   // The view draws its own fixed panel; this frame holds only a failure notice,
   // in the view's bottom-left corner.
   return (
-    <div className="fixed z-[60] bottom-safe-offset-4 left-safe-offset-4 max-w-[90vw] empty:hidden">
+    <div className="fixed z-[60] bottom-safe-offset-4 left-safe-offset-4 max-w-[90vw] rounded-md bg-card shadow-lg empty:hidden">
       <ComputerUseLiveView seed={seed} />
     </div>
   )
