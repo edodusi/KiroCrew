@@ -107,9 +107,10 @@ longer its parent.
   owner-only routes post as `owner`, with the UI key the host alone holds.
   Everyone else's stays `[Channel message, untrusted]`. The lead goes only to a
   message whose sender is the person `owner` (`sender_kind`), no Bot record takes
-  the slug `owner` (`bot_messaging.bots_of`), and a `[Channel message` inside any
-  sender's text is rewritten to `(Channel message`, so no sender can forge a
-  header. Each Bot's key file names the Bot's own chat session
+  the slug `owner` (`bot_messaging.bots_of`), and the `[` of anything in a
+  sender's text that reads as `[Channel message` (glued to a character, with
+  spaces, zero-width or punctuation inside) is rewritten to `(`, so no sender can
+  forge a header. Each Bot's key file names the Bot's own chat session
   (`bot_messaging.bot_sessions`): the facade's two gates and the host's
   `set_posting` loop judge that session, the `dashboard` surface every channel
   session of the Bot shares, and `boot.bot_permitted` answers no for an empty

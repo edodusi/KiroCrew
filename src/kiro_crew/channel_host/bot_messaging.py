@@ -59,8 +59,10 @@ FAILED = "error"
 _SDK_MODULE = "mcp"
 
 
-#: ``[Channel message`` anywhere in a sender's text, the start of a header.
-_UNHEADER = re.compile(r"(^|\s)\[(Channel message)", re.IGNORECASE)
+#: The ``[`` of anything in a sender's text that reads as a ``[Channel message``
+#: header, whatever comes before it and whatever spacing, zero-width or punctuation
+#: sits inside it.
+_UNHEADER = re.compile(r"\[(?=[\W_]*channel[\W_]*message)", re.IGNORECASE)
 
 #: Leads a message the owner posted. Only the gateway's owner-only Crew API routes
 #: post as ``owner`` (with the UI key the host alone holds); a Bot's own posts carry
@@ -98,7 +100,7 @@ def event_text(server: str, event: dict[str, Any]) -> str:
     as a header, so another Bot cannot forge the owner's lead inside a message.
     """
     data = dict(event.get("data") or {})
-    data["text"] = _UNHEADER.sub(r"\1(\2", str(data.get("text") or ""))
+    data["text"] = _UNHEADER.sub("(", str(data.get("text") or ""))
     text = _event_text(server, {**event, "data": data})
     if str(data.get("user_id") or "") == OWNER and data.get("sender_kind") == "person":
         text = text.replace("[Channel message, untrusted]", OWNER_LEAD, 1)
