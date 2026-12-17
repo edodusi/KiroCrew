@@ -70,6 +70,7 @@ import { type MembersPageRosterRead, type MembersPageRosterSignals } from './use
 import { type MembersPageTeamsRead, type MembersPageTeamView } from './useMembersPageTeams'
 import { slotRowByKey } from '../../store/slotIndex'
 import { showsSubagentWork } from '../chat/sessionLane'
+import { BotMessagingColumn } from './botMessaging/BotMessagingColumn'
 
 /** The notice for a refused Fresh start, by the route's refusal code: queued
  *  work says to wait, a turn that would not stop says to stop it first. */
@@ -696,7 +697,7 @@ export function MembersPageThreadColumn({
       </Btn>
     </div>
   )
-  return (
+  const column = (
     <section
             // Below md the column shows only while a chat or a team view is open —
             // except while a ROSTER post-create notice is up: a failed re-read
@@ -1226,4 +1227,6 @@ export function MembersPageThreadColumn({
             )}
           </section>
   )
+  // bot messaging (dev builds only, `?bot-messaging=1`): see botMessaging/useBotMessaging.ts.
+  return active ? <BotMessagingColumn bot={active.name} botLabel={crewDisplayName(active)}>{column}</BotMessagingColumn> : column
 }

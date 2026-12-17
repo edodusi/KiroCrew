@@ -459,6 +459,7 @@ concurrency or wake limit was hit).
 | 409 | `conflict_error` | `approval_already_resolved` | Someone answered first; the body's `final` carries the result |
 | 409 | `conflict_error` | `idempotency_key_in_use` | Proposed, 2026-12-03: a request with the same `Idempotency-Key` and the same body is still running; with `Retry-After`. On `POST /v1/responses` the body's `response_id` names the turn once it can be read back |
 | 409 | `conflict_error` | `grant_request_already_resolved` | Owner tier only: the grant request named on `POST /v1/crew/owner/grant-requests/{request_id}/decision` was already answered |
+| 409 | `conflict_error` | `name_taken` | Proposed, 2026-12-16: on `POST /v1/crew/bot-messaging/channels`, a Kiro bot messaging channel of that name exists |
 | 410 | `resync_required_error` | `resync_required` | The event cursor is stale or untrustworthy; the body carries `oldest_seq` and `latest_seq` |
 | 413 | `invalid_request_error` | `payload_too_large` | Input too large |
 | 422 | `invalid_request_error` | `idempotency_key_reused` | The same `Idempotency-Key` with a different body |

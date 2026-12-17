@@ -1153,7 +1153,7 @@ def worker_session_spec(
     if app_turn:
         kit["app_turn"] = True
     if refuse_tool_limits or refuse_spec_policy:
-        return resolve_worker_spec(
+        spec = resolve_worker_spec(
             literal_base,
             member_id,
             refuse_tool_limits=refuse_tool_limits,
@@ -1162,7 +1162,11 @@ def worker_session_spec(
             native_tool_limits_carried=native_tool_limits_carried,
             **kit,
         )
-    return resolve_worker_spec(literal_base, member_id, **kit)
+    else:
+        spec = resolve_worker_spec(literal_base, member_id, **kit)
+    from kiro_crew.channel_host.bot_messaging_session import channel_session_spec  # bot messaging
+
+    return channel_session_spec(spec, session_key)
 
 
 def crewmate_worker_backend(config: KiroCrewConfig, crewmate: str | None = None) -> str:
