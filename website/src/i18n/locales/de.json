@@ -21295,10 +21295,6 @@
       "listens_to": "Hört auf",
       "listen_all": "Jede Nachricht",
       "listen_mentions": "Nur Erwähnungen",
-      "loop_cap": "Grenze für Bot-zu-Bot-Schleifen",
-      "loop_cap_value": "{{count}} Durchläufe",
-      "budget": "Budget heute",
-      "budget_value": "{{used}} / {{limit}} Tokens",
       "own_session": "Eigene Sitzung",
       "own_session_value": "Ja, eine pro Kanal",
       "delivery": "Zustellung",
@@ -21327,7 +21323,8 @@
       "more_reactions": "Weitere Reaktionen",
       "reactions_more": "+{{n}}",
       "list_failed": "Die Kanäle konnten nicht geladen werden.",
-      "status_failed": "Der Zustellstatus konnte nicht geladen werden."
+      "status_failed": "Der Zustellstatus konnte nicht geladen werden.",
+      "mark_read_failed": "Der Kanal konnte nicht als gelesen markiert werden. Es wird erneut versucht."
     }
   },
   "privacyDisclosure": {

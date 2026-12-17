@@ -66,7 +66,7 @@ export function useConversation(id: string | null): Conversation | undefined {
 export function useMessages(id: string) {
   useLive()
   const on = useBotMessagingOn()
-  return useQuery({ queryKey: keys.messages(id), queryFn: () => botMessagingApi.listMessages(id), enabled: on }).data ?? []
+  return useQuery({ queryKey: keys.messages(id), queryFn: () => botMessagingApi.listMessages(id), enabled: on })
 }
 
 /** Whether the last read of the people and Bots, the channel list, or channel

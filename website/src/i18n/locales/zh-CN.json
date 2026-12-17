@@ -20783,10 +20783,6 @@
       "listens_to": "接收",
       "listen_all": "每条消息",
       "listen_mentions": "仅提及",
-      "loop_cap": "Bot 之间的循环上限",
-      "loop_cap_value": "{{count}} 轮",
-      "budget": "今日预算",
-      "budget_value": "{{used}} / {{limit}} 令牌",
       "own_session": "独立会话",
       "own_session_value": "是，每个频道一个",
       "delivery": "投递",
@@ -20815,7 +20811,8 @@
       "more_reactions": "更多回应",
       "reactions_more": "+{{n}}",
       "list_failed": "无法加载频道。",
-      "status_failed": "无法加载投递状态。"
+      "status_failed": "无法加载投递状态。",
+      "mark_read_failed": "无法将此频道标为已读，将重试。"
     }
   },
   "privacyDisclosure": {

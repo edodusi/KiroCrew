@@ -21807,10 +21807,6 @@
       "listens_to": "Escucha",
       "listen_all": "Todos los mensajes",
       "listen_mentions": "Solo menciones",
-      "loop_cap": "Límite de bucles Bot a Bot",
-      "loop_cap_value": "{{count}} turnos",
-      "budget": "Presupuesto de hoy",
-      "budget_value": "{{used}} / {{limit}} tokens",
       "own_session": "Sesión propia",
       "own_session_value": "Sí, una por canal",
       "delivery": "Entrega",
@@ -21839,7 +21835,8 @@
       "more_reactions": "Más reacciones",
       "reactions_more": "+{{n}}",
       "list_failed": "No se pudieron cargar los canales.",
-      "status_failed": "No se pudo cargar el estado de entrega."
+      "status_failed": "No se pudo cargar el estado de entrega.",
+      "mark_read_failed": "No se pudo marcar el canal como leído. Se vuelve a intentar."
     }
   },
   "privacyDisclosure": {

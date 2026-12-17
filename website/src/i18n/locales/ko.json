@@ -20783,10 +20783,6 @@
       "listens_to": "듣는 범위",
       "listen_all": "모든 메시지",
       "listen_mentions": "멘션만",
-      "loop_cap": "Bot 간 루프 한도",
-      "loop_cap_value": "{{count}}턴",
-      "budget": "오늘 예산",
-      "budget_value": "{{used}} / {{limit}} 토큰",
       "own_session": "전용 세션",
       "own_session_value": "예, 채널마다 하나",
       "delivery": "전달",
@@ -20815,7 +20811,8 @@
       "more_reactions": "다른 반응",
       "reactions_more": "+{{n}}",
       "list_failed": "채널을 불러오지 못했습니다.",
-      "status_failed": "전달 상태를 불러오지 못했습니다."
+      "status_failed": "전달 상태를 불러오지 못했습니다.",
+      "mark_read_failed": "이 채널을 읽음으로 표시하지 못했습니다. 다시 시도합니다."
     }
   },
   "privacyDisclosure": {

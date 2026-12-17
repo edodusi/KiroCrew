@@ -51,9 +51,6 @@ export interface Conversation {
   unread: number
   /** Per Bot member: does it watch every message, or only mentions. */
   listen: Record<string, ListenMode>
-  /** Bot-to-Bot turns before the channel stops a loop. Not served by v1. */
-  loopCap?: number
-  budget?: { used: number; limit: number }
 }
 
 export interface BotMessagingStatus {

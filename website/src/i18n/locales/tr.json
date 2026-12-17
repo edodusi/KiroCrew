@@ -22017,10 +22017,6 @@
       "listens_to": "Dinlediği",
       "listen_all": "Her mesaj",
       "listen_mentions": "Yalnızca anmalar",
-      "loop_cap": "Bot'tan Bot'a döngü sınırı",
-      "loop_cap_value": "{{count}} tur",
-      "budget": "Bugünkü bütçe",
-      "budget_value": "{{used}} / {{limit}} token",
       "own_session": "Kendi oturumu",
       "own_session_value": "Evet, kanal başına bir",
       "delivery": "Teslimat",
@@ -22049,7 +22045,8 @@
       "more_reactions": "Daha fazla tepki",
       "reactions_more": "+{{n}}",
       "list_failed": "Kanallar yüklenemedi.",
-      "status_failed": "Teslimat durumu yüklenemedi."
+      "status_failed": "Teslimat durumu yüklenemedi.",
+      "mark_read_failed": "Kanal okundu olarak işaretlenemedi. Yeniden denenecek."
     }
   },
   "privacyDisclosure": {

@@ -21295,10 +21295,6 @@
       "listens_to": "सुनता है",
       "listen_all": "हर संदेश",
       "listen_mentions": "केवल ज़िक्र",
-      "loop_cap": "Bot से Bot लूप सीमा",
-      "loop_cap_value": "{{count}} बारी",
-      "budget": "आज का बजट",
-      "budget_value": "{{used}} / {{limit}} टोकन",
       "own_session": "अपना सेशन",
       "own_session_value": "हाँ, हर चैनल में एक",
       "delivery": "डिलीवरी",
@@ -21327,7 +21323,8 @@
       "more_reactions": "और प्रतिक्रियाएँ",
       "reactions_more": "+{{n}}",
       "list_failed": "चैनल लोड नहीं हो सके।",
-      "status_failed": "डिलीवरी की स्थिति लोड नहीं हो सकी।"
+      "status_failed": "डिलीवरी की स्थिति लोड नहीं हो सकी।",
+      "mark_read_failed": "यह चैनल पढ़ा हुआ नहीं हो सका। फिर से कोशिश होगी।"
     }
   },
   "privacyDisclosure": {

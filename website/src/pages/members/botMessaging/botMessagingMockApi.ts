@@ -36,10 +36,8 @@ export function createMockBotMessagingApi(): BotMessagingApi {
   const changed = () => { seq += 1; listeners.forEach(l => l()) }
   const msg = (by: string, ts: number, text: string, reacts: Record<string, string[]> = {}, extra: Partial<Msg> = {}): Msg =>
     ({ id: ++msgId, by, ts, text, reacts, ...extra })
-  const conv = (c: Omit<Stored, 'listen' | 'loopCap' | 'budget'> & Partial<Stored>): Stored => ({
+  const conv = (c: Omit<Stored, 'listen'> & Partial<Stored>): Stored => ({
     listen: Object.fromEntries(c.members.filter(isBot).map(b => [b, 'all' as ListenMode])),
-    loopCap: 6,
-    budget: { used: 12_000, limit: 200_000 },
     ...c,
   })
 

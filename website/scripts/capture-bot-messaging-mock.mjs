@@ -80,7 +80,7 @@ async function assertLaunch(page, name) {
   await page.getByTestId('bot-messaging-delivery').locator('summary').click()
   await page.getByTestId('bot-messaging-status').waitFor()
   const info = await page.getByTestId('bot-messaging-info').textContent()
-  check(`${name} details`, /Members/.test(info || '') && /bot-messaging/.test(info || '') && /6 turns/.test(info || ''), 'members, loop cap and delivery shown')
+  check(`${name} details`, /Members/.test(info || '') && /bot-messaging/.test(info || ''), 'members and delivery shown')
 }
 
 // Roster pinned: #launch opened from the channel rows above the Bots.

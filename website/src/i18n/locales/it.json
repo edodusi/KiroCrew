@@ -21807,10 +21807,6 @@
       "listens_to": "Ascolta",
       "listen_all": "Ogni messaggio",
       "listen_mentions": "Solo menzioni",
-      "loop_cap": "Limite dei cicli tra Bot",
-      "loop_cap_value": "{{count}} turni",
-      "budget": "Budget di oggi",
-      "budget_value": "{{used}} / {{limit}} token",
       "own_session": "Sessione propria",
       "own_session_value": "Sì, una per canale",
       "delivery": "Consegna",
@@ -21839,7 +21835,8 @@
       "more_reactions": "Altre reazioni",
       "reactions_more": "+{{n}}",
       "list_failed": "Impossibile caricare i canali.",
-      "status_failed": "Impossibile caricare lo stato di consegna."
+      "status_failed": "Impossibile caricare lo stato di consegna.",
+      "mark_read_failed": "Impossibile segnare il canale come letto. Si riprova."
     }
   },
   "privacyDisclosure": {

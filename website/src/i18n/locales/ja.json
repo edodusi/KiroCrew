@@ -20783,10 +20783,6 @@
       "listens_to": "聞く範囲",
       "listen_all": "すべてのメッセージ",
       "listen_mentions": "メンションのみ",
-      "loop_cap": "Bot 同士のループ上限",
-      "loop_cap_value": "{{count}} ターン",
-      "budget": "今日の予算",
-      "budget_value": "{{used}} / {{limit}} トークン",
       "own_session": "専用セッション",
       "own_session_value": "はい、チャンネルごとに 1 つ",
       "delivery": "配信",
@@ -20815,7 +20811,8 @@
       "more_reactions": "ほかのリアクション",
       "reactions_more": "+{{n}}",
       "list_failed": "チャンネルを読み込めませんでした。",
-      "status_failed": "配信状況を読み込めませんでした。"
+      "status_failed": "配信状況を読み込めませんでした。",
+      "mark_read_failed": "このチャンネルを既読にできませんでした。もう一度試します。"
     }
   },
   "privacyDisclosure": {

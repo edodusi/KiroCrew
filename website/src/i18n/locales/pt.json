@@ -21807,10 +21807,6 @@
       "listens_to": "Ouve",
       "listen_all": "Todas as mensagens",
       "listen_mentions": "Só menções",
-      "loop_cap": "Limite de ciclos Bot a Bot",
-      "loop_cap_value": "{{count}} turnos",
-      "budget": "Orçamento de hoje",
-      "budget_value": "{{used}} / {{limit}} tokens",
       "own_session": "Sessão própria",
       "own_session_value": "Sim, uma por canal",
       "delivery": "Entrega",
@@ -21839,7 +21835,8 @@
       "more_reactions": "Mais reações",
       "reactions_more": "+{{n}}",
       "list_failed": "Não foi possível carregar os canais.",
-      "status_failed": "Não foi possível carregar o status de entrega."
+      "status_failed": "Não foi possível carregar o status de entrega.",
+      "mark_read_failed": "Não foi possível marcar o canal como lido. Tentando de novo."
     }
   },
   "privacyDisclosure": {

@@ -140,4 +140,40 @@ describe('Bot messaging channel pane', () => {
     renderIn(<Probe />)
     expect(open).toBeNull()
   })
+
+  it('an Enter that commits an IME candidate does not send', async () => {
+    const post = vi.spyOn(botMessagingApi, 'postMessage').mockResolvedValue(msg({}))
+    renderPane()
+    const box = await typeInBox('nihao')
+    fireEvent.compositionStart(box)
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter', keyCode: 229, isComposing: true }) })
+    expect(post).not.toHaveBeenCalled()
+    expect(box.value).toBe('nihao')
+  })
+
+  it('an edit made while a message is sending stays in the box', async () => {
+    let finish: (m: Msg) => void = () => {}
+    vi.spyOn(botMessagingApi, 'postMessage').mockImplementation(() => new Promise(r => { finish = r }))
+    renderPane()
+    const box = await typeInBox('first')
+    await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }) })
+    fireEvent.change(box, { target: { value: 'second', selectionStart: 6 } })
+    await act(async () => { finish(msg({})) })
+    expect(box.value).toBe('second')
+  })
+
+  it('an unread channel is marked read only once its history shows, and a failed mark says so', async () => {
+    vi.spyOn(botMessagingApi, 'listConversations').mockResolvedValue([{ ...TEAM, unread: 2 }])
+    vi.spyOn(botMessagingApi, 'listMessages').mockRejectedValue(new Error('offline'))
+    const mark = vi.spyOn(botMessagingApi, 'markRead').mockRejectedValue(new Error('offline'))
+    renderPane()
+    await screen.findByTestId('bot-messaging-read-error')
+    expect(mark).not.toHaveBeenCalled()
+    cleanup()
+    vi.spyOn(botMessagingApi, 'listMessages').mockResolvedValue([msg({})])
+    renderPane()
+    expect(await screen.findByTestId('bot-messaging-mark-read-error')).toBeInTheDocument()
+    expect(mark).toHaveBeenCalledWith('team')
+  })
 })
+

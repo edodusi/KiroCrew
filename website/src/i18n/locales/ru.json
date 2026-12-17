@@ -22319,10 +22319,6 @@
       "listens_to": "Слушает",
       "listen_all": "Каждое сообщение",
       "listen_mentions": "Только упоминания",
-      "loop_cap": "Лимит циклов между Bot",
-      "loop_cap_value": "Ходов: {{count}}",
-      "budget": "Бюджет на сегодня",
-      "budget_value": "{{used}} / {{limit}} токенов",
       "own_session": "Своя сессия",
       "own_session_value": "Да, одна на канал",
       "delivery": "Доставка",
@@ -22351,7 +22347,8 @@
       "more_reactions": "Другие реакции",
       "reactions_more": "+{{n}}",
       "list_failed": "Не удалось загрузить каналы.",
-      "status_failed": "Не удалось загрузить статус доставки."
+      "status_failed": "Не удалось загрузить статус доставки.",
+      "mark_read_failed": "Не удалось отметить канал прочитанным. Будет новая попытка."
     }
   },
   "privacyDisclosure": {

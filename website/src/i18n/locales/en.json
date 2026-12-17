@@ -3833,10 +3833,6 @@
       "listens_to": "Listens to",
       "listen_all": "Every message",
       "listen_mentions": "Mentions only",
-      "loop_cap": "Bot-to-bot loop cap",
-      "loop_cap_value": "{{count}} turns",
-      "budget": "Budget today",
-      "budget_value": "{{used}} / {{limit}} tokens",
       "own_session": "Own session",
       "own_session_value": "Yes, one per channel",
       "delivery": "Delivery",
@@ -3865,7 +3861,8 @@
       "more_reactions": "More reactions",
       "reactions_more": "+{{n}}",
       "list_failed": "Could not load the channels.",
-      "status_failed": "Could not load the delivery status."
+      "status_failed": "Could not load the delivery status.",
+      "mark_read_failed": "Could not mark this channel read. It is tried again."
     },
     "agentsPage": {
       "failed": "Failed"

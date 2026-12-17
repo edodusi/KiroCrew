@@ -12,9 +12,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import Clickable from '../../../components/Clickable'
 import CrewAvatar from '../../../components/CrewAvatar'
 import ErrorNotice from '../../../components/ErrorNotice'
+import { useImeGuard } from '../../../hooks/useImeGuard'
 import Modal from '../../../components/Modal'
 import SegmentedControl from '../../../components/SegmentedControl'
-import { fmtNumber, fmtTime } from '../../../i18n/format'
+import { fmtTime } from '../../../i18n/format'
 import { BOT_MESSAGING_MOCK, type Conversation as Channel, type Msg } from './botMessagingApi'
 import {
   botMessagingView, useConversation, useBotMessagingActions, useBotMessagingReadFailed, useBotMessagingStatus, useBotMessagingStatusFailed, useBotMessagingUsers, useBotMessagingView, useMessages,
@@ -205,6 +206,7 @@ function Composer({ c, bot }: { c: Channel; bot: string }) {
   const [sel, setSel] = useState(0)
   const [sending, setSending] = useState(false)
   const [sendFailed, setSendFailed] = useState(false)
+  const ime = useImeGuard()
   const ref = useRef<HTMLTextAreaElement>(null)
   const matches = useMemo(
     () => query === null ? [] : c.members.filter(id => id !== me && [name(id), id].some(s => s.toLowerCase().startsWith(query.toLowerCase()))),
@@ -239,7 +241,8 @@ function Composer({ c, bot }: { c: Channel; bot: string }) {
     setSendFailed(false)
     try {
       await actions.post(c.id, v)
-      setText('')
+      // Only the text that was sent goes: an edit made while it was sending stays.
+      setText(cur => (cur.trim() === v ? '' : cur))
       setQuery(null)
     } catch {
       setSendFailed(true)
@@ -278,6 +281,7 @@ function Composer({ c, bot }: { c: Channel; bot: string }) {
           placeholder={t('pages.botMessaging.composer_placeholder', { target })}
           className="flex-1 resize-none bg-transparent text-[14px] text-text outline-none placeholder:text-muted"
           data-testid="bot-messaging-input"
+          {...ime.bindComposition<HTMLTextAreaElement>()}
           onChange={e => { setText(e.target.value); readQuery(e.target.value, e.target.selectionStart) }}
           onKeyDown={e => {
             if (matches.length > 0) {
@@ -286,10 +290,13 @@ function Composer({ c, bot }: { c: Channel; bot: string }) {
                 setSel(v => (v + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
                 return
               }
-              if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(matches[sel]); return }
-              if (e.key === 'Escape') { setQuery(null); return }
+              // An Enter that commits an IME candidate is the IME's, not a pick.
+              if (e.key === 'Enter') { if (ime.claimEnter(e)) pick(matches[sel]); return }
+              if (e.key === 'Tab') { if (ime.claimKey(e)) { e.preventDefault(); pick(matches[sel]) } return }
+              if (e.key === 'Escape') { ime.reset(); setQuery(null); return }
             }
-            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
+            // Nor a send: an IME commit Enter would post a half-typed message.
+            if (e.key === 'Enter' && !e.shiftKey) { if (ime.claimEnter(e)) void send() }
           }}
         />
         <SendBtn onClick={() => void send()} disabled={!text.trim() || sending}>{t('pages.botMessaging.send')}</SendBtn>
@@ -389,14 +396,6 @@ export function InfoPanel({ channelId, bot, className = '', onClose }: { channel
           ]}
         />
         <div className="mt-2">
-          {c.loopCap !== undefined && (
-            <InfoRow label={t('pages.botMessaging.loop_cap')}>{t('pages.botMessaging.loop_cap_value', { count: c.loopCap })}</InfoRow>
-          )}
-          {c.budget && (
-            <InfoRow label={t('pages.botMessaging.budget')}>
-              {t('pages.botMessaging.budget_value', { used: fmtNumber(c.budget.used, { notation: 'compact' }), limit: fmtNumber(c.budget.limit, { notation: 'compact' }) })}
-            </InfoRow>
-          )}
           <InfoRow label={t('pages.botMessaging.own_session')}>{t('pages.botMessaging.own_session_value')}</InfoRow>
         </div>
       </div>}
@@ -429,23 +428,41 @@ export function Conversation({ channelId, bot, onToggleInfo, infoOpen, headerLea
   infoOpen?: boolean
   headerLead?: ReactNode
 }) {
+  const { t } = useTranslation()
   const c = useConversation(channelId)
-  const msgs = useMessages(channelId)
+  const history = useMessages(channelId)
   const { markRead } = useBotMessagingActions()
+  const [markFailed, setMarkFailed] = useState(false)
   const unread = c?.unread ?? 0
-  // What arrives while the channel is on screen is read.
-  useEffect(() => { if (unread > 0) void markRead(channelId) }, [channelId, unread]) // eslint-disable-line react-hooks/exhaustive-deps
+  // What arrives while the channel is on screen is read, once its history shows.
+  // A failed mark is tried again with the next read of the history.
+  useEffect(() => {
+    if (unread > 0 && history.isSuccess) {
+      markRead(channelId).then(() => setMarkFailed(false), () => setMarkFailed(true))
+    }
+  }, [channelId, unread, history.isSuccess, history.dataUpdatedAt]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!c) return null
-  return <ConversationBody c={c} msgs={msgs} bot={bot} onToggleInfo={onToggleInfo} infoOpen={infoOpen} headerLead={headerLead} />
+  return (
+    <ConversationBody
+      c={c}
+      msgs={history.data ?? []}
+      bot={bot}
+      onToggleInfo={onToggleInfo}
+      infoOpen={infoOpen}
+      headerLead={headerLead}
+      notice={<ErrorNotice variant="inline" askAgent message={markFailed ? t('pages.botMessaging.mark_read_failed') : null} className="mx-4 mt-2" testId="bot-messaging-mark-read-error" />}
+    />
+  )
 }
 
-function ConversationBody({ c, msgs, bot, onToggleInfo, infoOpen, headerLead }: {
+function ConversationBody({ c, msgs, bot, onToggleInfo, infoOpen, headerLead, notice }: {
   c: Channel
   msgs: Msg[]
   bot: string
   onToggleInfo?: () => void
   infoOpen?: boolean
   headerLead?: ReactNode
+  notice?: ReactNode
 }) {
   const { t } = useTranslation()
   const title = useTitle(c, bot)
@@ -467,6 +484,7 @@ function ConversationBody({ c, msgs, bot, onToggleInfo, infoOpen, headerLead }: 
       </header>
       <ErrorNotice variant="inline" askAgent message={readFailed ? t('pages.botMessaging.read_failed') : null} className="mx-4 mt-2" testId="bot-messaging-read-error" />
       <ErrorNotice variant="inline" askAgent message={action.failed ? t('pages.botMessaging.action_failed') : null} className="mx-4 mt-2" testId="bot-messaging-action-error" />
+      {notice}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3" aria-live="polite" data-testid="bot-messaging-messages">
         {msgs.map(m => <MessageRow key={m.id} m={m} channelId={c.id} run={action.run} />)}
       </div>

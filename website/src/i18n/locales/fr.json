@@ -21807,10 +21807,6 @@
       "listens_to": "Écoute",
       "listen_all": "Chaque message",
       "listen_mentions": "Mentions seules",
-      "loop_cap": "Limite de boucles Bot à Bot",
-      "loop_cap_value": "{{count}} tours",
-      "budget": "Budget du jour",
-      "budget_value": "{{used}} / {{limit}} jetons",
       "own_session": "Session propre",
       "own_session_value": "Oui, une par canal",
       "delivery": "Livraison",
@@ -21839,7 +21835,8 @@
       "more_reactions": "Plus de réactions",
       "reactions_more": "+{{n}}",
       "list_failed": "Impossible de charger les canaux.",
-      "status_failed": "Impossible de charger l’état de livraison."
+      "status_failed": "Impossible de charger l’état de livraison.",
+      "mark_read_failed": "Impossible de marquer ce canal comme lu. Nouvel essai en cours."
     }
   },
   "privacyDisclosure": {

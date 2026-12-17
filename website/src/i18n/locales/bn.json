@@ -21295,10 +21295,6 @@
       "listens_to": "শোনে",
       "listen_all": "প্রতিটি বার্তা",
       "listen_mentions": "শুধু উল্লেখ",
-      "loop_cap": "Bot থেকে Bot লুপের সীমা",
-      "loop_cap_value": "{{count}} পালা",
-      "budget": "আজকের বাজেট",
-      "budget_value": "{{used}} / {{limit}} টোকেন",
       "own_session": "নিজস্ব সেশন",
       "own_session_value": "হ্যাঁ, প্রতি চ্যানেলে একটি",
       "delivery": "ডেলিভারি",
@@ -21327,7 +21323,8 @@
       "more_reactions": "আরও প্রতিক্রিয়া",
       "reactions_more": "+{{n}}",
       "list_failed": "চ্যানেলগুলো লোড করা যায়নি।",
-      "status_failed": "ডেলিভারির অবস্থা লোড করা যায়নি।"
+      "status_failed": "ডেলিভারির অবস্থা লোড করা যায়নি।",
+      "mark_read_failed": "এই চ্যানেল পড়া হয়েছে বলে চিহ্ন দেওয়া যায়নি। আবার চেষ্টা হবে।"
     }
   },
   "privacyDisclosure": {
