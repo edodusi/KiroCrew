@@ -30,7 +30,9 @@
  * Storage: sessionStorage, with a small byte cap. The pane's parking is a
  * within-session hand-off (a rebind, a page change), so it does not need to
  * outlive the tab; keeping it out of localStorage means ChatPage's two 2 MiB
- * stores can never crowd a parked pane draft out of a shared quota. Every
+ * stores can never crowd a parked pane draft out of a shared quota (so a
+ * draft a Split View page lent its pane parks here when the page could not
+ * store it at pagehide, as the pane handed it back, or as the page unmounts). Every
  * entry is ALSO mirrored in memory: reads prefer the mirror (write-through,
  * so within this tab it is the latest write even when storage refused it) and
  * fall back to storage, which is what a reloaded tab has.
@@ -58,8 +60,32 @@ export interface PaneDraft {
   files: string[]
   /** Blocks behind the `[ Paste #N · M lines ]` tokens in `text`. */
   pastes: PasteBlock[]
-  /** Recovered sends already in `text`, stored in the same entry so they cannot part from it. */
+  /** Recovered sends already in `text`: stored in the same entry so they cannot part from it, and
+   *  in a `PaneDraftHost.keep`, the records to retire once a saved copy holds the text. */
   applied?: string[]
+}
+
+/** The page a Split View pane sits in (ChatPage), which keeps the saved copy
+ *  of a chat's unsent draft while the pane shows it. `lend` hands the pane the
+ *  page's draft of a chat (null: the page keeps it, and the pane runs on its
+ *  own store as anywhere else); `keep` writes the pane's draft back as the
+ *  page's, ending the loan when `done`, and says whether a saved copy holds it
+ *  (`stored`: the page's, or this store's for a `done` keep while the page
+ *  unmounts; then the records of its `applied` sends retire). A `done` keep
+ *  the page's stores refused parks the draft in this store as well, so a
+ *  reload keeps it; `ownsPark` says whether a park a pane took is that one
+ *  while the page, still holding the draft, lives (the pane then leaves it
+ *  for the page's newer copy, which `lend` brings). When
+ *  the page gained something on its own since the last keep, `shown` is the
+ *  pane's draft with it merged in, for the pane to show; otherwise null, and
+ *  null too while a link's or a widget's text is in the page (that gain is saved, not shown).
+ *  `drop` empties the page's copy while it still trims to `text` (a command
+ *  that ran after the pane handed its draft back), and says whether it did. */
+export interface PaneDraftHost {
+  lend: (slot: string) => PaneDraft | null
+  keep: (slot: string, draft: PaneDraft, done?: boolean) => { shown: PaneDraft | null; stored: boolean }
+  drop: (slot: string, text: string) => boolean
+  ownsPark: (slot: string, parked: PaneDraft) => boolean
 }
 
 /** Corruption guard, emptiness predicate and defensive copier for one parked
