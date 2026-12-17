@@ -105,7 +105,11 @@ longer its parent.
   called from `mate_worker.worker_session_spec`, drops the worker's principles,
   adds the channel brief (members from `<data home>/channel-host/bot-messaging/channels.json`), and mounts the
   chat's facade while the Bot is in a channel (`<data home>/channel-host/bot-messaging/members.json`, written by
-  the host after each membership change); `bot_messaging_session.essentials_template`
+  the host after each membership change). On a harness that reads the worker prompt
+  from the context block (claude, codex, pi), `agent_spec._crewmate_worker_prompt`
+  takes the Bot's additions from the spec before that rewrite
+  (`worker_session_spec(..., channel=False)`) and applies the rewrite to the whole
+  block; `bot_messaging_session.essentials_template`
   gives its essentials the Bot's own template documents only. A message the owner
   posted is led as the owner's (`bot_messaging.OWNER_LEAD`): only the gateway's
   owner-only routes post as `owner`, with the UI key the host alone holds.

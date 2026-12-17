@@ -1079,6 +1079,7 @@ def worker_session_spec(
     mcp_tool_limits_carried: bool = False,
     native_tool_limits_carried: bool = False,
     mounted: bool | None = None,
+    channel: bool = True,  # False: the caller applies the bot messaging channel rewrite
 ) -> dict[str, Any]:
     """The spec a crewmate's worker session on *session_key* runs: base plus its kit.
 
@@ -1166,7 +1167,7 @@ def worker_session_spec(
         spec = resolve_worker_spec(literal_base, member_id, **kit)
     from kiro_crew.channel_host.bot_messaging_session import channel_session_spec  # bot messaging
 
-    return channel_session_spec(spec, session_key)
+    return channel_session_spec(spec, session_key) if channel else spec
 
 
 def crewmate_worker_backend(config: KiroCrewConfig, crewmate: str | None = None) -> str:
