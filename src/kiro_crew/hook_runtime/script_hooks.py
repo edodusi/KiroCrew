@@ -652,9 +652,16 @@ async def run_script_hook(
     except asyncio.CancelledError:
         # A cancelled caller (a torn-down session, a cancelled turn) must not leave
         # the hook running: kill its tree, then let the cancellation propagate.
-        if proc is not None and proc.returncode is None:
+        if proc is not None:
             try:
-                await platform_compat.kill_process_tree_async(proc.pid, platform_compat.SIGKILL)
+                if proc.returncode is None:
+                    await platform_compat.kill_process_tree_async(proc.pid, platform_compat.SIGKILL)
+                elif platform_compat.IS_POSIX and platform_compat.pgroup_exists(proc.pid):
+                    # The shell has exited and been reaped, but a child it left
+                    # running (``cmd &``) still holds its group. The shell led a
+                    # session of its own, so its pid is that group's id, which is
+                    # not handed to another process while any member is alive.
+                    platform_compat.kill_process_group(proc.pid, platform_compat.SIGKILL)
             except Exception:
                 logger.debug("hook tree kill on cancel failed", exc_info=True)
         raise
@@ -663,11 +670,17 @@ async def run_script_hook(
         # platform_compat: killpg on POSIX, taskkill /T on Windows (os.killpg /
         # signal.SIGKILL are POSIX-only and would AttributeError on win32).
         try:
-            if proc.returncode is None:
+            killed = proc.returncode is None
+            if killed:
                 # Async variant offloads the Windows taskkill spawn — the hook
                 # timeout path already runs on the event loop, so we never want
                 # to stall it further while taskkill.exe walks the tree
                 await platform_compat.kill_process_tree_async(proc.pid, platform_compat.SIGKILL)
+            elif platform_compat.IS_POSIX and platform_compat.pgroup_exists(proc.pid):
+                # A reaped shell's group, killed by its id as on cancel above.
+                platform_compat.kill_process_group(proc.pid, platform_compat.SIGKILL)
+                killed = True
+            if killed:
                 # Reap the killed tree WITHOUT re-buffering: a hook that timed
                 # out having already flooded its pipes must not be able to OOM
                 # us during cleanup. Drain both pipes concurrently under

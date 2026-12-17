@@ -26,6 +26,7 @@ from kiro_crew.hooks import (
     run_script_hook,
 )
 from kiro_crew.shell_quoting import shell_quoted
+from kiro_crew.testing.wait import async_wait_until
 
 _IS_MACOS = platform.system() == "Darwin"
 _IS_WINDOWS = platform.system() == "Windows"
@@ -583,6 +584,58 @@ class TestRunScriptHook:
         result = await run_script_hook(hook, "test-context")
         assert "Timed out" in result.error
         assert result.duration_ms >= 1000  # at least 1 second
+
+    @pytest.mark.skipif(_IS_WINDOWS, reason="POSIX process groups; Windows ends trees by taskkill")
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stop, timeout", [("timeout", 2), ("cancel", 60)])
+    async def test_a_child_the_exited_shell_left_running_is_killed(
+        self, tmp_path: Path, monkeypatch, stop: str, timeout: int
+    ):
+        """``cmd &`` with no redirect: the shell exits at once and its child holds the
+        output pipe, so the run ends only at its timeout or a cancel. Either one kills
+        the child, though the shell that started it has already been reaped."""
+        import kiro_crew.sandbox as sandbox_mod
+
+        spawned: list = []
+        spawn = sandbox_mod.create_subprocess_limited
+
+        async def recording_spawn(*argv, **kwargs):
+            spawned.append(await spawn(*argv, **kwargs))
+            return spawned[-1]
+
+        monkeypatch.setattr(sandbox_mod, "create_subprocess_limited", recording_spawn)
+        pidfile = tmp_path / "child.pid"
+        hook = ScriptHook(
+            id="bg-child",
+            name="bg-child",
+            event=HOOK_EVENT_USER_PROMPT_SUBMIT,
+            # Far longer than the absence wait below, so only a kill ends it in time.
+            command=f"sleep 3600 & echo $! > {shell_quoted(pidfile)}",
+            timeout=timeout,
+            enabled=True,
+        )
+
+        def running(pid: int) -> bool:
+            return platform_compat.pid_exists(pid) and platform_compat.pid_is_zombie(pid) is False
+
+        run = asyncio.create_task(run_script_hook(hook, "test-context"))
+        child = 0
+        try:
+            # The loop has reaped the shell, so only its child is left in the group.
+            await async_wait_until(lambda: spawned and spawned[0].returncode is not None)
+            child = int(pidfile.read_text())
+            if stop == "cancel":
+                run.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await run
+            else:
+                assert (await run).error == f"Timed out after {timeout}s"
+            await async_wait_until(lambda: not running(child), off_loop=True)
+        finally:
+            run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
+            if child and running(child):
+                os.kill(child, platform_compat.SIGKILL)
 
     @pytest.mark.asyncio
     async def test_exit_code_2_blocks(self):
