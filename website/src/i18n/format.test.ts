@@ -194,6 +194,31 @@ describe('fmtUnit', () => {
       )
     })
   })
+
+  it('spaces a zh-CN digit from its Han unit in the sentence forms (#52750)', async () => {
+    // Golden (zh-CN): CLDR writes `6小时`; the zh-CN style guide wants one space
+    // between a digit and a Chinese character, as zh-TW and ja already have.
+    await withLanguage('zh-CN', () => {
+      expect(fmtUnit(6, 'hour', { unitDisplay: 'short' })).toBe('6\u00A0小时')
+      expect(fmtUnit(30, 'minute', { unitDisplay: 'long' })).toBe('30\u00A0分钟')
+      expect(fmtUnit(1280, 'day', { unitDisplay: 'short' })).toBe('1,280\u00A0天')
+      // The narrow form is CLDR's own: fmtDuration's compound `6分钟38秒` rests on it.
+      expect(fmtUnit(6, 'hour')).toBe(
+        new Intl.NumberFormat('zh-CN', { style: 'unit', unit: 'hour', unitDisplay: 'narrow' }).format(6),
+      )
+    })
+  })
+
+  it('leaves locales whose sentence forms are already spaced unchanged', async () => {
+    for (const lng of ['ja', 'ko', 'de']) {
+      await withLanguage(lng, () => {
+        expect(fmtUnit(6, 'hour', { unitDisplay: 'short' })).toBe(
+          new Intl.NumberFormat(lng, { style: 'unit', unit: 'hour', unitDisplay: 'short' })
+            .format(6).replace(/ /g, '\u00A0'),
+        )
+      })
+    }
+  })
 })
 
 describe('fmtDate / fmtTime / fmtDateTime / the numeric widths', () => {

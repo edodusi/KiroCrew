@@ -220,6 +220,9 @@ export type FormatUnit =
   // instead of a localized size with a Latin `/s` welded on.
   | 'kilobyte-per-second' | 'megabyte-per-second'
 
+/** The empty gap between a digit and an adjacent Han character, either order. */
+const DIGIT_HAN_BOUNDARY = /(?<=\d)(?=\p{Script=Han})|(?<=\p{Script=Han})(?=\d)/gu
+
 export function fmtUnit(value: number, unit: FormatUnit, options?: NumberOptions): string {
   if (!Number.isFinite(value)) return '—'
   // A quantity is one atom: never let a line break fall between the number and
@@ -233,7 +236,16 @@ export function fmtUnit(value: number, unit: FormatUnit, options?: NumberOptions
   // U+00A0 (class GL: breaks prohibited on both sides) makes the behaviour the
   // same in all 12 locales. Only plain spaces are touched; U+202F and U+00A0 are
   // already non-breaking.
-  return fmtNumber(value, { style: 'unit', unit, unitDisplay: 'narrow', ...options }).replace(/ /g, '\u00A0')
+  const quantity = fmtNumber(value, { style: 'unit', unit, unitDisplay: 'narrow', ...options }).replace(/ /g, '\u00A0')
+  // `short` and `long` are the forms callers put inside a sentence, such as the
+  // schedule cadence `每 {{amount}}`. zh-CN's CLDR writes them with the digit
+  // welded to the Han unit (`6小时`), where zh-TW and ja already separate the two
+  // (`6 小時`, `6 時間`), and the zh-CN style guide asks for one space between a
+  // digit and a Chinese character (`第 3 轮`). Insert a U+00A0 there, for the same
+  // no-orphan reason as above. `narrow` stays as CLDR has it: it is the
+  // tight-chrome form, and `fmtDuration`'s zh compound `6分钟38秒` is built from it.
+  if ((options?.unitDisplay ?? 'narrow') === 'narrow') return quantity
+  return quantity.replace(DIGIT_HAN_BOUNDARY, '\u00A0')
 }
 
 /**
